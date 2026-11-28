@@ -59,6 +59,10 @@ python3 _tools/seed_errors.py seed --in <成果物か資料> --out /tmp/seeded.m
 python3 _tools/seed_errors.py score --key /tmp/key.json --report /tmp/review.md
 ```
 
+種類は `--kinds number,small,unit,negation,link,step,contradict` で選ぶ（既定は `number`。`--n` は種類ごとの個数）。
+文書（README、手順書）には `--docs`（`link,step,contradict` の略）を使い、`--in` にフォルダを渡すと中の `.md` をまとめて写す。
+採点で「審査では見つかりにくい種類」に出たものは、機械の検査か、審査の指示で補う。
+
 検出が 8 割未満なら、審査の役割の指示か、渡す資料を見直して、やり直す。
 仕込んだ写しは `/tmp` に置き、リポジトリの成果物と混ぜない。
 

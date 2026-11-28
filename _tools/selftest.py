@@ -17,6 +17,10 @@
   status  : status.py が 5 行（仕様と状態、次の一手、最新の引き継ぎメモ、待ち、未コミット）を出す。待ちの件数と最古の日、
             成果物のリポジトリ（両方の形）の未コミット、セットアップ前は 1 行だけ。壊れた PROGRESS でも終了コード 0。
             SessionStart フック（session_start.py）が入力 JSON から点検を出し、壊れた JSON でも 0、config で off なら出力なし
+  seed    : seed_errors.py の既定（number）の写しが、改修前に保存した基準（selftest_baseline_seed.md）と 1 バイトも違わない。
+            7 つの種類で写しが変わり、答えに kind・anchor・file・line が入る。採点は行番号か anchor だけで検出し、
+            13行目・HTML5・「実行 3 回」・値だけ・ありふれた言い回し・別ファイルの同じ行番号は見逃す。種類ごとの率と、
+            古い形の答えのファイル、--docs のフォルダへの適用も確かめる
 
 使い方:
   python3 _tools/selftest.py              # すべて
@@ -982,8 +986,241 @@ def t_hooks(tmp):
     ok(not old.exists(), "1 日より古い控えは、どのセッションのものでも消す")
 
 
+SEED_A = """# 手順書
+
+1. 準備として、作業用のフォルダを用意する。
+2. 設定のファイルを開いて、値を書き換える。
+3. 保存してから、サービスを再起動する。
+4. 動作を確認して、結果を記録する。
+
+- 待ち時間は 30 秒で、再試行は 3 回までである。
+- 画像は 120 px に縮小できる。
+- 詳細は [別紙](other.md) を参照する。
+- 費用は 4,500 円で、年間では 54,000 円になる。
+- 月額の上限は 4,500 円までである。
+"""
+SEED_B = """# 補足
+
+- 保持期間は 90 日で、延長はできる。
+- 連絡先は [本文](../a.md) にある。
+"""
+SEED_KINDS = ("number", "small", "unit", "negation", "link", "step", "contradict")
+
+
+def seed_item(file, kind, line, pre, value, post, mode_dir=False):
+    return {"id": 1, "file": file, "kind": kind, "line": line, "anchor": pre + value + post, "anchor_at": len(pre),
+            "original": "x", "seeded": value, "context": ""}
+
+
+def seed_score(tmp, name, items, report, mode="file", threshold=None):
+    """手で作った答えのファイルと報告を score に当て、項目ごとの検出（True／False）と終了コード、出力を返す"""
+    key = {"seeded": [dict(it, id=n) for n, it in enumerate(items, 1)], "manual": [], "mode": mode}
+    if mode == "dir":
+        key["files"] = sorted({it["file"] for it in items})
+    else:
+        key["out"] = "seeded.md"
+    kp, rp = tmp / f"{name}.key.json", tmp / f"{name}.report.md"
+    kp.write_text(json.dumps(key, ensure_ascii=False), encoding="utf-8")
+    rp.write_text(report, encoding="utf-8")
+    args = ["score", "--key", kp, "--report", rp] + (["--threshold", str(threshold)] if threshold is not None else [])
+    r = run(TOOLS / "seed_errors.py", *args)
+    hits = [("  検出" in ln[:6]) for ln in r.stdout.splitlines() if ln.startswith(("  検出", "  見逃し"))]
+    return hits, r.returncode, r.stdout
+
+
+def t_seed(tmp):
+    sd = TOOLS / "seed_errors.py"
+    sample = ROOT / "_examples" / "ledger-sample" / "report.md"
+    baseline = TOOLS / "selftest_baseline_seed.md"
+
+    def load(p):
+        try:
+            return json.loads(Path(p).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    print("seed：既定の写しが、改修前に保存した基準と 1 バイトも違わない")
+    out, kp = tmp / "d.md", tmp / "d.json"
+    r = run(sd, "seed", "--in", sample, "--out", out, "--key", kp, "--seed", 42, "--n", 5)
+    ok(r.returncode == 0 and out.exists() and baseline.exists() and out.read_bytes() == baseline.read_bytes(),
+       "既定（--kinds なし）の写しが基準と同じバイト列")
+    items = load(kp).get("seeded", [])
+    ok(len(items) == 3 and all(k.get("kind") == "number" and k.get("file") == "report.md" and k.get("anchor") for k in items),
+       "既定の答えに kind=number・file・anchor が入る")
+    out2, kp2 = tmp / "d2.md", tmp / "d2.json"
+    run(sd, "seed", "--kinds", "number", "--in", sample, "--out", out2, "--key", kp2, "--seed", 42, "--n", 5)
+    ok(out2.exists() and out2.read_bytes() == baseline.read_bytes(), "--kinds number でも基準と同じ")
+
+    print("seed：種類ごとに写しが変わり、答えに kind・anchor・file・line が入る")
+    src = tmp / "docs"
+    (src / "sub").mkdir(parents=True)
+    (src / "a.md").write_text(SEED_A, encoding="utf-8")
+    (src / "other.md").write_text("# 別紙\n", encoding="utf-8")
+    (src / "sub" / "b.md").write_text(SEED_B, encoding="utf-8")
+    a_lines = SEED_A.splitlines(keepends=True)
+    for kind in SEED_KINDS:
+        od, kd = tmp / f"o_{kind}", tmp / f"k_{kind}.json"
+        r = run(sd, "seed", "--kinds", kind, "--in", src, "--out", od, "--key", kd, "--n", 2)
+        key = load(kd)
+        its = key.get("seeded", [])
+        ok(r.returncode == 0 and bool(its) and all(k.get("kind") == kind for k in its), f"{kind}：答えに kind={kind} の項目が入る（{len(its)} 個）")
+        ok(bool(its) and all(k.get("file") in ("a.md", "sub/b.md") and isinstance(k.get("line"), int) and k.get("anchor") for k in its),
+           f"{kind}：file（相対パス）・line（整数）・anchor が入る")
+        changed = [rel for rel in ("a.md", "sub/b.md") if (od / rel).exists() and (od / rel).read_text(encoding="utf-8") != (src / rel).read_text(encoding="utf-8")]
+        ok(bool(changed), f"{kind}：写しの中身が変わる")
+        good = bool(its)
+        for k in its:
+            try:
+                lines = (od / k["file"]).read_text(encoding="utf-8").splitlines(keepends=True)
+                orig = (src / k["file"]).read_text(encoding="utf-8").splitlines(keepends=True)
+                if kind == "step":
+                    i = [x.strip() for x in orig].index(k["original"])
+                    good &= k["original"] not in [x.strip() for x in lines] and lines[k["line"] - 1] == orig[i + 1] and len(lines) == len(orig) - len(its_in_file(its, k["file"]))
+                else:
+                    ln = lines[k["line"] - 1].rstrip("\r\n")
+                    good &= k["anchor"] in ln and k["seeded"] in ln and k["anchor"][k["anchor_at"]:].startswith(k["seeded"])
+            except (KeyError, ValueError, IndexError, OSError):
+                good = False
+        ok(good, f"{kind}：line が仕込んだ後の写しの行を指し、anchor がその行にある（step は消した行の次の行）")
+        ok(bool(its) and all(seed_rule(kind, k, src, od) for k in its), f"{kind}：書き換えの中身が種類の決まりどおり")
+    r2 = run(sd, "seed", "--kinds", "unit", "--in", src, "--out", tmp / "o_unit2", "--key", tmp / "k_unit2.json", "--n", 2)
+    same = [(tmp / "o_unit2" / rel, tmp / "o_unit" / rel) for rel in ("a.md", "sub/b.md")]
+    ok(all(x.exists() and y.exists() and x.read_bytes() == y.read_bytes() for x, y in same), "同じシードなら同じ写し（再現できる）")
+
+    print("seed：種類を混ぜても、line は行の削除の後の番号になる（1 ファイル）")
+    od, kd = tmp / "mix.md", tmp / "mix.json"
+    r = run(sd, "seed", "--kinds", ",".join(SEED_KINDS), "--in", src / "a.md", "--out", od, "--key", kd, "--n", 1)
+    its = load(kd).get("seeded", [])
+    lines = od.read_text(encoding="utf-8").splitlines(keepends=True) if od.exists() else []
+    steps = [k for k in its if k.get("kind") == "step"]
+    ok(len(steps) == 1 and any(k.get("line", 0) > steps[0]["line"] for k in its if k.get("kind") != "step")
+       and len(lines) == len(a_lines) - 1, "手順の行の削除と、その下の行の仕込みが両方ある")
+    good = bool(its)
+    for k in its:
+        try:
+            if k["kind"] == "step":
+                i = [x.strip() for x in a_lines].index(k["original"])
+                good &= lines[k["line"] - 1] == a_lines[i + 1]
+            else:
+                good &= k["anchor"] in lines[k["line"] - 1]
+            good &= k["file"] == "a.md"
+        except (KeyError, ValueError, IndexError):
+            good = False
+    ok(good, "どの項目の line も、写しの正しい行を指す（file はファイル名）")
+    ok(len(its) >= 2 and len({k.get("line") for k in its}) == len(its) and [k.get("id") for k in its] == list(range(1, len(its) + 1))
+       and [k.get("line") for k in its] == sorted(k.get("line") for k in its), "1 行に仕込みは 1 つで、id は行の順")
+
+    print("seed：採点の正例（行番号か anchor で検出）")
+    n3 = seed_item("report.md", "number", 3, "は月額 ", "330,000", " 円（税")
+    for label, rep in (("12 行目の形", "12行目の金額が違う"), ("L12", "L12 を確認"), ("report.md:12", "report.md:12 の値")):
+        it = dict(n3, line=12)
+        hits, _, _ = seed_score(tmp, "p1", [it], rep)
+        ok(hits == [True], f"行番号の指摘で検出：{label}")
+    hits, _, _ = seed_score(tmp, "p1b", [dict(n3, line=12)], "12 行目が怪しい")
+    ok(hits == [True], "行番号の指摘で検出：数字と「行目」の間に空白")
+    hits, _, _ = seed_score(tmp, "p2", [n3], "月額 330,000 円は誤りでは")
+    ok(hits == [True], "anchor で検出：値と前後 5 字の引用")
+    hits, _, _ = seed_score(tmp, "p2b", [n3], "月額 330000 円は誤りでは")
+    ok(hits == [True], "anchor で検出：桁区切りのカンマがなくても")
+    st = {"id": 1, "file": "report.md", "kind": "step", "line": 4, "anchor": "3. 保存してから、サ", "anchor_at": 0,
+          "original": "3. 保存してから、サービスを再起動する。", "seeded": "", "context": ""}
+    hits, _, _ = seed_score(tmp, "p3", [st], "「保存してから、サービス」の手順が抜けている")
+    ok(hits == [True], "step は消した行の先頭の連続 8 字で検出")
+    hits, _, _ = seed_score(tmp, "p4", [st], "手順が 1 つ抜けている")
+    ok(hits == [False], "step：手順が抜けているだけの報告は見逃し")
+
+    print("seed：採点の負例")
+    hits, _, _ = seed_score(tmp, "n1", [n3], "13行目の記述が気になる")
+    ok(hits == [False], "13行目 では 3 行目を見逃し")
+    n5 = dict(n3, line=5)
+    hits, _, _ = seed_score(tmp, "n2", [n5], "HTML5 の記述は妥当")
+    ok(hits == [False], "HTML5 だけでは 5 行目（L5）を見逃し")
+    hits, _, _ = seed_score(tmp, "n3", [n3], "実行 3 回の記述は妥当")
+    ok(hits == [False], "「実行 3 回」だけでは 3 行目を見逃し")
+    n3s = seed_item("report.md", "number", 7, "を", "3", " 回までで")
+    hits, _, _ = seed_score(tmp, "n4", [n3s], "3")
+    ok(hits == [False], "仕込んだ値（3）だけでは見逃し")
+    hits, _, _ = seed_score(tmp, "n4b", [n3], "330,000")
+    ok(hits == [False], "仕込んだ値だけ（前後の引用なし）では見逃し")
+    n_neg = seed_item("report.md", "negation", 9, "を確認", "しない", "。確認してくだ")
+    hits, _, _ = seed_score(tmp, "n5", [n_neg], "確認してください")
+    ok(hits == [False], "前後のありふれた言い回し（してください）だけでは見逃し")
+    fa, fb = dict(n3, file="a.md"), dict(n3, file="sub/b.md")
+    hits, _, _ = seed_score(tmp, "n6", [fa, fb], "sub/b.md の 3 行目", mode="dir")
+    ok(hits == [False, True], "フォルダ：別のファイルの同じ行番号は見逃し（b.md の 3 行目で a.md は見逃す）")
+    hits, _, _ = seed_score(tmp, "n6b", [fa, fb], "3行目が違う", mode="dir")
+    ok(hits == [False, False], "フォルダ：ファイル名のない行番号だけの指摘は見逃し")
+    hits, _, _ = seed_score(tmp, "n6c", [fa, fb], "a.md:3 と b.md:3", mode="dir")
+    ok(hits == [True, True], "フォルダ：ファイル名:行 の形は両方検出")
+
+    print("seed：種類ごとの率と「見つかりにくい種類」")
+    items = [dict(n3, line=3), dict(n3, line=4), dict(n_neg, line=9), dict(n_neg, line=10, kind="negation")]
+    hits, rc, o = seed_score(tmp, "k1", items, "3行目と 4行目が違う")
+    ok(hits == [True, True, False, False], "種類をまたいでも項目ごとに採点する")
+    rate_ok = re.search(r"number\D+2/2", o) and re.search(r"negation\D+0/2", o)
+    hard = [ln for ln in o.splitlines() if "見つかりにくい" in ln]
+    ok(bool(rate_ok), "種類ごとの検出数と率が出る（number 2/2、negation 0/2）")
+    ok(bool(hard) and "negation" in hard[0] and "number" not in hard[0], "5 割未満の種類だけを「審査では見つかりにくい種類」に出す")
+    ok(rc == 1, "全体の合否（8 割未満）は今まで通り終了コード 1")
+    hits, rc, o = seed_score(tmp, "k2", items[:2], "3行目と 4行目が違う")
+    ok(rc == 0 and not [ln for ln in o.splitlines() if "見つかりにくい" in ln], "全部検出なら終了コード 0、見つかりにくい種類は出ない")
+    hits, rc, o = seed_score(tmp, "k3", items, "3行目と 4行目が違う", threshold=0.5)
+    ok(rc == 0, "--threshold で合否の線を変えられる")
+
+    print("seed：古い形の答えのファイルでも score が動く")
+    old = {"seeded": [{"id": 1, "line": 6, "original": "300,000", "seeded": "330,000", "context": "x"}], "manual": ["再委託"]}
+    ok_ = tmp / "old.key.json"
+    ok_.write_text(json.dumps(old, ensure_ascii=False), encoding="utf-8")
+    for label, rep, want in (("行番号（6行目）", "6行目: 再委託", [True]), ("値だけ", "330,000 と再委託", [False])):
+        rp = tmp / "old.report.md"
+        rp.write_text(rep, encoding="utf-8")
+        r = run(sd, "score", "--key", ok_, "--report", rp)
+        got = [("  検出" in ln[:6]) for ln in r.stdout.splitlines() if ln.startswith(("  検出", "  見逃し"))]
+        ok(got[:1] == want and "Traceback" not in r.stderr, f"古い形（kind・anchor なし）：{label}を正しく採点")
+        ok("手で入れた誤り" in r.stdout and "結果:" in r.stdout, f"古い形：manual と結果の行も出る（{label}）")
+
+    print("seed：--docs をフォルダに当てる")
+    od, kd = tmp / "docs_out", tmp / "docs_key.json"
+    r = run(sd, "seed", "--docs", "--in", src, "--out", od, "--key", kd, "--n", 2)
+    key = load(kd)
+    kinds = {k.get("kind") for k in key.get("seeded", [])}
+    ok(r.returncode == 0 and (od / "a.md").exists() and (od / "sub" / "b.md").exists(), "--docs：写しのフォルダに同じ相対パスで .md ができる")
+    ok(kinds and kinds <= {"link", "step", "contradict"} and {"link", "step", "contradict"} <= kinds,
+       f"--docs：種類は link・step・contradict（{sorted(kinds)}）")
+    ok((od / "other.md").exists() and (od / "other.md").read_text(encoding="utf-8") == "# 別紙\n", "--docs：仕込みのないファイルも写しにそのまま入る")
+    r = run(sd, "seed", "--kinds", "bogus", "--in", sample, "--out", tmp / "z.md", "--key", tmp / "z.json")
+    ok(r.returncode != 0 and "知らない種類" in r.stderr and not (tmp / "z.md").exists(), "知らない種類は止まる")
+
+
+def seed_rule(kind, k, src, od):
+    """種類ごとの書き換えの決まり"""
+    old, new = k.get("original", ""), k.get("seeded", "")
+    if kind == "step":
+        return new == "" and bool(re.match(r"\d+[.)] ", old))
+    if old == new or not new:
+        return False
+    if kind == "small":
+        return old.isdigit() and 0 < int(old) < 10 and new.isdigit() and int(new) >= 1 and abs(int(new) - int(old)) in (1, 2)
+    if kind == "unit":
+        pairs = (("分", "秒"), ("%", "pt"), ("px", "em"), ("件", "個"), ("円", "ドル"))
+        return (old, new) in pairs or (new, old) in pairs
+    if kind == "negation":
+        return (old, new) in (("できる", "できない"), ("ある", "ない"), ("する", "しない"))
+    if kind == "link":
+        text = (od / k["file"]).read_text(encoding="utf-8").splitlines()[k["line"] - 1]
+        targets = re.findall(r"\]\(([^)#\s]+)", text)
+        return new in text and any(new in t and not ((src / k["file"]).parent / t).exists() for t in targets)
+    if kind == "contradict":
+        return old in (od / k["file"]).read_text(encoding="utf-8")
+    return True
+
+
+def its_in_file(items, file):
+    return [k for k in items if k.get("kind") == "step" and k.get("file") == file]
+
+
 def main():
-    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks"]
+    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:
