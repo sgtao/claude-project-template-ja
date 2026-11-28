@@ -1219,8 +1219,75 @@ def its_in_file(items, file):
     return [k for k in items if k.get("kind") == "step" and k.get("file") == file]
 
 
+def t_publish(tmp):
+    """check_publish.py：公開前の個人情報の検査。"""
+    # 実物らしい検査用の文字列は、分けて組み立てる（このファイルは除外の一覧にあるが、写しでも当たらないように）
+    home = "/Us" + "ers/x/"
+    key = "sk" + "-ant-" + "A1b2" * 6
+    pem = "-----BEGIN" + " RSA PRIVATE KEY-----"
+    noreply = "123+dev@users.noreply.github.com"
+    def repo(name, files, email=noreply):
+        d = git_repo(tmp / name, {"README.md": "# x\n"}, commit=False)
+        git(d, "config", "user.email", email)
+        commit(d, "init", email)
+        for rel, text in files.items():
+            (d / rel).parent.mkdir(parents=True, exist_ok=True)
+            (d / rel).write_text(text, encoding="utf-8")
+        if files:
+            commit(d, "add", email)
+        return d
+    def commit(d, msg, email):
+        git(d, "add", "-A")
+        subprocess.run(["git", "-c", "commit.gpgsign=false", "-c", "user.name=selftest", "-c", f"user.email={email}",
+                        "commit", "-q", "--allow-empty", "-m", msg], cwd=d, env={**os.environ, **GIT_ENV}, capture_output=True)
+    def check(d, *args):
+        return subprocess.run([sys.executable, str(TOOLS / "check_publish.py"), "--repo", str(d), *args],
+                              capture_output=True, text=True, env={**os.environ, **GIT_ENV})
+    print("publish：作者欄と中身")
+    r = check(repo("p1", {"a.md": "ふつうの文\n"}))
+    ok(r.returncode == 0 and "不合格 0 件" in r.stdout, f"noreply のメールで、問題のない中身は合格 {r.stdout[-80:]!r}")
+    r = check(repo("p2", {"a.md": "x\n"}, email="someone@example.com"))
+    ok(r.returncode == 1 and "s***@example.com" in r.stdout and "someone@" not in r.stdout, "noreply でないメールは不合格で、伏せて表示する")
+    r = check(repo("p3", {"a.md": f"cd {home}proj\n"}))
+    ok(r.returncode == 1 and "個人の絶対パス" in r.stdout and home + "proj" not in r.stdout, "個人の絶対パスを足した行は不合格（全体は表示しない）")
+    r = check(repo("p4", {"a.txt": f"key={key}\n"}))
+    ok(r.returncode == 1 and "秘密らしい" in r.stdout and key not in r.stdout, "API キーの形は不合格（値は表示しない）")
+    r = check(repo("p5", {"k.txt": pem + "\n"}))
+    ok(r.returncode == 1, "秘密鍵の始まりは不合格")
+    r = check(repo("p6", {".env": "A=1\n"}))
+    ok(r.returncode == 1 and ".env" in r.stdout, ".env を足すと不合格")
+    r = check(repo("p7", {".env.example": "A=\n", "docs.md": "パスは /Users/<名前>/ や `sk" + "-ant-` の形\n/Users/<name>/x\n"}))
+    ok(r.returncode == 0, f".env.example と、説明の書き方は合格 {r.stdout[-200:]!r}")
+    d = repo("p8", {"secret.txt": f"{key}\n"})
+    (d / "secret.txt").write_text("消した\n", encoding="utf-8")
+    commit(d, "remove", noreply)
+    r = check(d)
+    ok(r.returncode == 1 and "秘密らしい" in r.stdout, "コミットしてから消した秘密も不合格（push すれば公開される）")
+    r = check(repo("p9", {"日本語 の名前.md": f"{home}memo\n"}))
+    ok(r.returncode == 1 and "個人の絶対パス" in r.stdout, "日本語と空白のファイル名も読み飛ばさない")
+    d = repo("p10", {"keep.txt": f"{key}\n", ".claude/publish-allow.txt": "# 検査用\nkeep.txt\n"})
+    ok(check(d).returncode == 0, "除外の一覧のファイルは、中身の検査から外す")
+    print("publish：--worktree と --range、上流")
+    d = repo("p11", {})
+    (d / "new.md").write_text(f"{home}x\n", encoding="utf-8")
+    ok(check(d, "--worktree").returncode == 1, "--worktree：追跡していない新しいファイルも見る")
+    (d / "new.md").unlink()
+    (d / "README.md").write_text(f"# x\n{home}y\n", encoding="utf-8")
+    r = check(d, "--worktree")
+    ok(r.returncode == 1 and "メール" not in r.stdout, "--worktree：変更の足した行を見て、メールは見ない")
+    remote = git_repo(tmp / "remote.git", commit=False)
+    shutil.rmtree(remote); subprocess.run(["git", "init", "-q", "--bare", str(remote)], capture_output=True)
+    d = repo("p12", {"old.txt": f"{key}\n"}, email="someone@example.com")
+    git(d, "remote", "add", "origin", str(remote)); git(d, "push", "-q", "-u", "origin", "HEAD")
+    (d / "n.md").write_text("ok\n", encoding="utf-8"); commit(d, "ok", noreply)
+    r = check(d)
+    ok(r.returncode == 0, f"上流があれば、未 push のコミットだけを見る {r.stdout[-200:]!r}")
+    ok(check(d, "--range", "HEAD").returncode == 1, "--range で範囲を指定できる")
+    ok(check(tmp / "none").returncode != 0, "git でないフォルダは不合格")
+
+
 def main():
-    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed"]
+    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:

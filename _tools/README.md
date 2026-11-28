@@ -16,6 +16,7 @@
 | `handoff.py` | 引き継ぎメモを `06_handoff/<MMDD-NN>_<話題>.md` に作る（`new`）・最新のメモを探す（`latest`）・7 節の最初のメッセージの 6 項目を点検する（`check`） | セッションの区切り（`/handoff`） |
 | `status.py` | 今どこまで進んでいるかを 5 行で出す（仕様と状態、次の一手、最新の引き継ぎメモ、待ちの件数と最古の日、未コミットの件数）。読むだけ。`--root <フォルダ>` は試し用。起動時のフック（`.claude/hooks/session_start.py`）も呼ぶ | セッションの最初、再開のとき |
 | `gitignore.py` | 成果物のフォルダ（`03_outputs/` の中）に最初の `.gitignore` を作る。複製元の `.gitignore` を優先、制作は github/gitignore の言語別 + 補完、それ以外はテンプレートのもの | セットアップ（自動）、成果物のフォルダを新しく作るとき |
+| `check_publish.py` | 公開前の個人情報の検査（作者欄が noreply か、足した行の個人の絶対パス・秘密らしい文字列、`.env`）。除外は `.claude/publish-allow.txt` | 公開するリポジトリに push する前（`--worktree` でコミット前の変更も） |
 | `harvest.py` | プロジェクトの仕組みのファイル（`_tools/`・スキル・エージェント・フック・CLAUDE.md）をテンプレートと比べ、古い／設定の違い／プロジェクトで直した／プロジェクトだけ／テンプレートだけ、に分ける（読むだけ） | プロジェクトで直したことをテンプレートに戻すとき（テンプレートの側から `--from <プロジェクト>`） |
 | `cycle.py` | 版を締めて記録を `04_logs/<名前>/` に移し（既定は試し）、次の版の `PLAN.md` を作る | 版の区切り（`/next-cycle`） |
 | `selftest.py` | テンプレートそのものの自己検査（12 通りのセットアップ、検査の正例・負例、サイクル、後付け、成果物の .gitignore） | テンプレートを直したとき |
@@ -34,6 +35,7 @@ python3 _tools/check_skill.py .claude/skills/*
 python3 _tools/cycle.py close v0-0-1          # 試し。--apply で実行
 python3 _tools/adopt.py --target ../my-app    # 試し。--apply で実行
 python3 _tools/harvest.py --from ../my-project --out /tmp/harvest.md
+python3 _tools/check_publish.py --repo 03_outputs/app
 python3 _tools/selftest.py
 ```
 
