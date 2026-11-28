@@ -2,7 +2,7 @@
 """リポジトリの状態の点検。セットアップ直後と、作業の再開時に使う。標準ライブラリのみで動く。
 
 使い方:
-  python3 _tools/doctor.py
+  python3 _tools/doctor.py [--root <フォルダ>]   （--root は試し用。既定はこのリポジトリ）
 """
 import json
 import shutil
@@ -10,12 +10,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import common_git as cg  # noqa: E402
+
+ROOT = Path(sys.argv[sys.argv.index("--root") + 1]).resolve() if "--root" in sys.argv[:-1] else Path(__file__).resolve().parent.parent
 # テンプレートに最初から入っているファイル
 REQUIRED = ["README.md", "CLAUDE.md", "HISTORY.md", ".gitignore", ".claude/settings.json",
             "02_conversations/README.md", "05_evals/README.md", "04_logs/README.md", "06_handoff/README.md", "_examples/hearing/questions.json",
             "_tools/conv.py", "_tools/setup.py", "_tools/check_spec.py", "_tools/check_cases.py",
             "_tools/check_skill.py", "_tools/selftest.py", "_tools/cycle.py", "_tools/handoff.py", "_tools/gitignore.py",
+            "_tools/common_git.py",
             "_templates/_gitignore.template", "_templates/gitignore/Python.gitignore",
             "_templates/_PLAN.md", "_templates/_HANDOFF.md", "_templates/_MANUAL-CHECK.md",
             "_templates/_SPEC.md", "_templates/_BRIEF.md", "_templates/_PROGRESS.md",
@@ -27,6 +31,38 @@ REQUIRED = ["README.md", "CLAUDE.md", "HISTORY.md", ".gitignore", ".claude/setti
 CREATED = {"SPEC.md": ["PROGRESS.md", "DECISIONS.md", "KICKOFF.md"],
            "BRIEF.md": ["PROGRESS.md", "DECISIONS.md", "KICKOFF.md", "LEDGER.csv"],
            "PLAYBOOK.md": ["PROGRESS.md", "DECISIONS.md", "KICKOFF.md", "05_evals/cases.csv"]}
+
+
+def output_repo_section(report):
+    """成果物の別リポジトリ（03_outputs/.git と 03_outputs/<名前>/.git）と、03_outputs/ の外の入れ子の点検。"""
+    repos = cg.output_repos(ROOT)
+    outside = cg.nested_repos_outside_outputs(ROOT)
+    if not cg.is_git_root(ROOT):
+        # 外側が git でないので、追跡も .gitignore も調べられない。見つけたものを表示するだけ
+        print("  --  外側がまだ git のリポジトリではないので、この節は表示だけ（git init の後に調べる）")
+        for d in repos + outside:
+            print(f"  --  別リポジトリ：{cg.rel_posix(ROOT, d)}")
+        return
+    if not repos:
+        print("  --  成果物の別リポジトリ: なし")
+    for d in repos:
+        rel = cg.rel_posix(ROOT, d)
+        tracked = cg.tracked_files(ROOT, rel)
+        report(not tracked, f"{rel}/ は別リポジトリで、外側が追跡していない"
+               + (f"（外側が {len(tracked)} 件を追跡している）" if tracked else ""),
+               f"git rm -r --cached {rel} で外側の追跡を外す。コミットはそれぞれのリポジトリで行う")
+        report(cg.is_ignored(ROOT, rel), f"{rel}/ は外側の .gitignore に入っている",
+               f".gitignore に {rel}/ の行を足す")
+    for d in outside:
+        rel = cg.rel_posix(ROOT, d)
+        if cg.is_gitlink(ROOT, rel):
+            if cg.has_submodule_config(ROOT, rel):
+                print(f"  --  submodule：{rel}")
+            else:
+                print(f"  --  注意 {rel}: 外側が gitlink（160000）として追跡している。submodule の設定（.gitmodules）なしに追跡している"
+                      f"（意図しているか確かめる。外すなら git rm --cached {rel}）")
+        else:
+            print(f"  --  別リポジトリ：{rel}")
 
 
 def main():
@@ -63,6 +99,9 @@ def main():
         r = subprocess.run([sys.executable, str(ROOT / "_tools" / "check_spec.py"), *active],
                            capture_output=True, text=True)
         report(r.returncode == 0, "合格条件の点検（check_spec.py）", "python3 _tools/check_spec.py で内容を見る")
+
+    print("成果物のリポジトリ")
+    output_repo_section(report)
 
     print("環境")
     report(sys.version_info >= (3, 9), f"Python {sys.version.split()[0]}（3.9 以上）")

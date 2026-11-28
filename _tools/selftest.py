@@ -9,6 +9,9 @@
   checks  : check_cases.py・check_skill.py・check_spec.py が、正例で合格、負例で不合格になる
   cycle   : cycle.py が会話と評価を 04_logs/ に移し、移した会話を conv.py で引ける
   adopt   : adopt.py が既存の CLAUDE.md・README.md・settings.json を上書きせず、仕組みを置く
+  doctor  : doctor.py が、成果物の別リポジトリ（03_outputs/<名前>/.git と 03_outputs/.git）を外側が追跡している、
+            または .gitignore に入れていないときに NG にし、正しい形では OK にする。
+            03_outputs/ の外の入れ子は、gitlink での追跡なら注意（NG にしない）、そうでなければ表示だけ
 
 使い方:
   python3 _tools/selftest.py              # すべて
@@ -514,9 +517,104 @@ def t_gitignore(tmp):
     ok(all((TPL_DIR / f"{n}.gitignore").exists() for n in ("Python", "Node", "Go", "Rust", "Java", "Swift")),
        "同梱の写しに主要言語がある")
 
+# git を使う検査は、利用者の git の設定に左右されないよう、設定を無効にして名前とメールを渡して動かす
+GIT_ENV = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
+GIT_OPTS = ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid", "-c", "commit.gpgsign=false"]
+
+
+def git(cwd, *args):
+    return subprocess.run(["git", *GIT_OPTS, *args], cwd=cwd, env={**os.environ, **GIT_ENV},
+                          capture_output=True, text=True)
+
+
+def git_repo(path, files=None, commit=True):
+    """path に git リポジトリを作る。files（相対パス: 中身）を書き、commit なら全部をコミットする。"""
+    path.mkdir(parents=True, exist_ok=True)
+    for rel, text in (files or {}).items():
+        (path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (path / rel).write_text(text, encoding="utf-8")
+    git(path, "init", "-q")
+    if commit:
+        git(path, "add", "-A")
+        git(path, "commit", "-q", "-m", "init")
+    return path
+
+
+def doctor_section(root):
+    """doctor.py --root <root> の「成果物のリポジトリ」の節の行。節がなければ None。"""
+    r = subprocess.run([sys.executable, TOOLS / "doctor.py", "--root", root], capture_output=True, text=True,
+                       env={**os.environ, **GIT_ENV})
+    lines = r.stdout.splitlines()
+    if "成果物のリポジトリ" not in lines:
+        return None
+    rest = lines[lines.index("成果物のリポジトリ") + 1:]
+    sec = []
+    for l in rest:
+        if l and not l.startswith(" "):
+            break
+        sec.append(l)
+    return sec
+
+
+def sec_has(sec, mark, *words):
+    return any(l.lstrip().startswith(mark) and all(w in l for w in words) for l in (sec or []))
+
+
+def t_doctor(tmp):
+    # 外側のリポジトリを作る。tracked があれば、その相対パスのファイルを先にコミットしてから、中を別リポジトリにする
+    def project(name, child, ignore=None, tracked=False, child_commit=True):
+        root = git_repo(tmp / name, {"README.md": "外側\n", ".gitignore": "" if tracked or ignore is None else ignore + "\n"})
+        if tracked:
+            (root / child).mkdir(parents=True, exist_ok=True)
+            (root / child / "main.py").write_text("print(1)\n", encoding="utf-8")
+            git(root, "add", "-A")
+            git(root, "commit", "-q", "-m", "追跡")
+            if ignore is not None:
+                (root / ".gitignore").write_text(ignore + "\n", encoding="utf-8")
+        git_repo(root / child, {"main.py": "print(1)\n"} if not tracked else None, commit=child_commit)
+        if tracked:
+            git(root / child, "add", "-A")
+            git(root / child, "commit", "-q", "-m", "init")
+        return root
+
+    # 成果物のリポジトリの 2 つの形。それぞれで、追跡 → NG、.gitignore なし → NG、正しい形 → OK
+    for label, child, ign in (("03_outputs/<名前>/.git", "03_outputs/app", "03_outputs/app/"),
+                              ("03_outputs/.git", "03_outputs", "03_outputs/")):
+        key = child.replace("/", "_")
+        sec = doctor_section(project(f"trk-{key}", child, ignore=ign, tracked=True))
+        ok(sec_has(sec, "NG", "追跡") and not sec_has(sec, "NG", ".gitignore"),
+           f"{label}: 外側が中を追跡していたら NG（.gitignore に入れてあれば、それだけ）")
+        sec = doctor_section(project(f"noi-{key}", child, ignore=None))
+        ok(sec_has(sec, "NG", ".gitignore") and not sec_has(sec, "NG", "追跡"),
+           f"{label}: 外側の .gitignore に入れていなければ NG（追跡していなければ、それだけ）")
+        sec = doctor_section(project(f"good-{key}", child, ignore=ign))
+        ok(sec is not None and sec_has(sec, "OK", child) and not any("NG" in l for l in sec),
+           f"{label}: 正しい形では、この節が OK で NG がない")
+
+    # 03_outputs/ の外の入れ子: gitlink で追跡 → 注意（NG にしない）／追跡していない → 別リポジトリと表示だけ
+    root = git_repo(tmp / "outside", {"README.md": "外側\n", ".gitignore": "03_outputs/\n"}, commit=False)
+    git_repo(root / "01_sources" / "x", {"a.txt": "a\n"})
+    git_repo(root / "01_sources" / "y", {"b.txt": "b\n"})
+    git(root, "add", "README.md", ".gitignore", "01_sources/x")
+    git(root, "commit", "-q", "-m", "init")
+    gl = git(root, "ls-files", "-s", "01_sources/x").stdout
+    ok(gl.startswith("160000"), f"（準備）01_sources/x を外側が gitlink（160000）で追跡している: {gl.strip()[:40]}")
+    sec = doctor_section(root)
+    ok(sec_has(sec, "--", "注意", "01_sources/x") and not any("NG" in l for l in sec or ["NG"]),
+       "01_sources/ の入れ子を gitlink で追跡 → 注意の行（行頭は --）が出て、NG にならない")
+    ok(sec_has(sec, "--", "別リポジトリ", "01_sources/y") and not sec_has(sec, "--", "注意", "01_sources/y"),
+       "追跡していない入れ子 → 「別リポジトリ：<パス>」と表示だけ")
+
+    # 外側が git でないときは、この節は表示だけ（NG にしない）
+    plain = tmp / "plain"
+    git_repo(plain / "03_outputs" / "app", {"main.py": "print(1)\n"})
+    sec = doctor_section(plain)
+    ok(sec is not None and any("app" in l for l in sec) and not any("NG" in l for l in sec),
+       "外側が git でないときは、成果物のリポジトリを表示するだけで、NG にしない")
+
 
 def main():
-    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore"]
+    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:
