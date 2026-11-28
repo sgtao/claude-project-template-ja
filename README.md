@@ -67,6 +67,7 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | 5. 出力 | ★承認の後、最終の出力 | |
 | 区切り | セッションを終える・別セッションに渡す | `/handoff` |
 | 次の版 | 版の記録を `04_logs/` に締め、次の版の計画（`PLAN.md`）を作る | `/next-cycle` |
+| 随時 | 一文の依頼を、最初に 1 回だけ聞いて、止まらず実行し、自己評価して直す | `/go` |
 | 随時 | 履歴からルールを見直す | `/retro` |
 
 ## ファイルの地図
@@ -86,7 +87,7 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | `06_handoff/` | 引き継ぎメモ（セッションの区切りごと） |
 | `_tools/` | 検査・記録・セットアップのスクリプト（Python の標準ライブラリだけで動く）→ [一覧](_tools/README.md) |
 | `_examples/` | ヒアリングの質問、答えとプロンプトの見本、検査の見本 → [説明](_examples/README.md) |
-| `.claude/skills/` | スキル：`setup-project`、`milestone`、`verify`、`handoff`、`next-cycle`、`retro` |
+| `.claude/skills/` | スキル：`setup-project`、`milestone`、`go`、`verify`、`handoff`、`next-cycle`、`retro` |
 | `.claude/agents/` | サブエージェント：`reviewer`（Opus、審査）、`implementer`（Sonnet、実装） |
 | `.claude/settings.json` | 権限の初期設定 |
 | `.mcp.json.example` | MCP の設定例（有効化は手動）→ [手順](docs/setup-mcp-and-skills.md) |
