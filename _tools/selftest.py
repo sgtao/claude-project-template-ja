@@ -302,8 +302,9 @@ def t_adopt(tmp):
     keep = {"CLAUDE.md": "# 既存のルール\n- テストは pytest\n", "README.md": "# 既存の README\n",
             ".claude/settings.json": json.dumps({"permissions": {"allow": ["Bash(pytest*)"]}}),
             ".claude/skills/verify/SKILL.md": "---\nname: verify\ndescription: 既存の同名スキル\n---\n",
-            ".gitignore": "node_modules/\n"}
+            ".gitignore": "node_modules/\n", ".claude/hooks/config.json": '{"record_check": "off"}'}
     for f, body in keep.items():
+        (tgt / f).parent.mkdir(parents=True, exist_ok=True)
         (tgt / f).write_text(body, encoding="utf-8")
     snap = {f: (tgt / f).read_text(encoding="utf-8") for f in keep}
 
@@ -315,7 +316,7 @@ def t_adopt(tmp):
     print("adopt：--apply --link")
     r = run(TOOLS / "adopt.py", "--target", tgt, "--apply", "--link")
     ok(r.returncode == 0, "adopt.py --apply が通る" + (f"（{r.stderr.strip()[:120]}）" if r.returncode else ""))
-    for f in ("README.md", ".claude/settings.json", ".claude/skills/verify/SKILL.md"):
+    for f in ("README.md", ".claude/settings.json", ".claude/skills/verify/SKILL.md", ".claude/hooks/config.json"):
         ok((tgt / f).read_text(encoding="utf-8") == snap[f], f"既存の {f} を上書きしない")
     claude = (tgt / "CLAUDE.md").read_text(encoding="utf-8")
     ok(claude.startswith(snap["CLAUDE.md"]) and "@CLAUDE.template.md" in claude, "既存の CLAUDE.md は残し、取り込みの 1 行だけ足す")
@@ -327,6 +328,12 @@ def t_adopt(tmp):
               "04_logs/README.md", "_examples/hearing/questions.json"):
         ok((tgt / f).exists(), f"{f} を置く")
     ok("足りないもの" in r.stdout, "既存の settings.json に足りない権限を表示する")
+    for f in (".claude/hooks/session_start.py", ".claude/hooks/record_prompt.py", ".claude/hooks/check_record.py",
+              ".claude/hooks/_hooklib.py", ".claude/publish-allow.txt", ".claude/skills/go/SKILL.md"):
+        ok((tgt / f).exists(), f"{f} を置く")
+    ok(not list((tgt / ".claude" / "hooks").rglob("*.pyc")), "フックの __pycache__ は写さない")
+    ok(".work/" in gi.splitlines() and "02_conversations/.pending/" in gi.splitlines(), ".gitignore に .work/ と控えの置き場を足す")
+    ok(all(w in r.stdout for w in ("hooks", "SessionStart", "check_record.py")), "既存の settings.json にフックの節がないと、足りないフックを案内する")
     r2 = run(TOOLS / "adopt.py", "--target", tgt, "--apply", "--link")
     ok(r2.returncode == 0 and (tgt / "CLAUDE.md").read_text(encoding="utf-8").count("@CLAUDE.template.md") == 1,
        "2 回目は何も重ねない（取り込みの行は 1 つのまま）")
@@ -365,6 +372,25 @@ def t_adopt(tmp):
        "後付けの SPEC.md ができる")
     ok(run(TOOLS / "adopt.py", "--target", ROOT).returncode == 1, "テンプレートそのものには入れない（負例）")
 
+    print("adopt：テンプレートに git の履歴がないと、直したかを判定しないと知らせる")
+    nogit = tmp / "tpl-nogit"
+    shutil.copytree(ROOT, nogit, ignore=shutil.ignore_patterns(".git", "__pycache__", "_to_delete"))
+    old2 = tmp / "old2"
+    copy_template(old2)
+    (old2 / "_tools" / "setup.py").write_text("# 古い版\n", encoding="utf-8")
+    r = run(nogit / "_tools" / "adopt.py", "--target", old2, "--update")
+    ok(r.returncode == 0 and "判定できません" in r.stdout and "※プロジェクトで直した可能性" not in r.stdout,
+       "履歴がないときは印を付けず、判定できないことを知らせる")
+    src_repo = git_repo(tmp / "tpl-src", {"a": "1\n"})
+    for n in ("2", "3"):
+        (src_repo / "a").write_text(n + "\n", encoding="utf-8")
+        git(src_repo, "add", "-A"); git(src_repo, "commit", "-q", "-m", n)
+    shallow = tmp / "tpl-shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "2", f"file://{src_repo}", str(shallow)], env={**os.environ, **GIT_ENV}, capture_output=True)
+    shutil.copytree(ROOT, shallow, ignore=shutil.ignore_patterns(".git", "__pycache__", "_to_delete"), dirs_exist_ok=True)
+    r = run(shallow / "_tools" / "adopt.py", "--target", old2, "--update")
+    ok(r.returncode == 0 and "判定できません" in r.stdout, "浅い clone のテンプレートも、判定できないと知らせる")
+
     print("adopt：--update で古い版の仕組みを新しくする")
     old = tmp / "old"
     copy_template(old)
@@ -378,7 +404,13 @@ def t_adopt(tmp):
     shutil.rmtree(old / "04_logs")
     (old / "04_evals").mkdir()
     (old / "05_logs").mkdir()
+    (old / "_tools" / "check_spec.py").write_text((TOOLS / "check_spec.py").read_text(encoding="utf-8") + "\n", encoding="utf-8")
     r0 = run(TOOLS / "adopt.py", "--target", old, "--update")
+    marked = [l for l in r0.stdout.splitlines() if "プロジェクトで直した" in l]
+    ok(any("_tools/setup.py" in l for l in marked), "--update の試し：直したファイルに印を付ける")
+    ok(not any("check_cases.py" in l for l in marked), "--update：足りないファイルを足すだけのものに印は付けない")
+    ok(not any("check_spec.py" in l for l in marked), "--update：改行の違いだけのファイルに印は付けない")
+    ok(not (old / "_to_delete").exists(), "試しでは写しを作らない")
     ok("git mv 04_evals 05_evals" in r0.stdout and "git mv 05_logs 04_logs" in r0.stdout, "旧い版のフォルダ名（04_evals・05_logs）があると、引き継ぎ方を案内する")
     (old / "04_evals").rmdir()
     (old / "05_logs").rmdir()
@@ -389,6 +421,8 @@ def t_adopt(tmp):
     ok((old / "_tools" / "setup.py").read_text(encoding="utf-8") == (TOOLS / "setup.py").read_text(encoding="utf-8")
        and (old / "_tools" / "check_cases.py").exists(), "テンプレートが持つファイルは新しくなり、足りないものは足される")
     ok((old / "_tools" / "my_check.py").exists(), "プロジェクトで足したファイルは消さない")
+    bk = sorted((old / "_to_delete").glob("adopt-backup-*/_tools/setup.py"))
+    ok(bool(bk) and bk[0].read_text(encoding="utf-8") == "# 古い版\n", "--update --apply：上書き前の写しを _to_delete/adopt-backup-*/ に残す")
     ok((old / "CLAUDE.md").read_text(encoding="utf-8") == "# 古い版のルール\n", "--update では CLAUDE.md に取り込みの行を足さない")
     ok("直した版" in (old / ".claude" / "skills" / "verify" / "SKILL.md").read_text(encoding="utf-8")
        and "中身が違う" in r.stdout, "直した同名のスキルは上書きせず、違いを表示する")
@@ -720,6 +754,7 @@ def t_handoff(tmp):
     ok(r.returncode == 0, f"handoff：コミット：の書き方 → 合格 {o.strip()[:80]}")
     r, o = check("no_commit.md", memo_text(FULL_MSG.replace("コミットと承認：マイルストーンごとにコミット。git push は承認を待つ。\n", "")))
     ok(r.returncode == 1 and "コミット" in o, f"handoff：コミットの行がない → 不合格 {o.strip()[:80]}")
+    ok("コミット：" in o, f"handoff：不合格の説明に、コミット：でもよいことが出る {o.strip()[:80]}")
     nextline = FULL_MSG.replace("範囲：src/ と tests/ だけ。", "範囲：\n  src/ と tests/ だけ。\n").replace("やること：M3 を進める。", "やること：\nM3 を進める。")
     r, o = check("nextline.md", memo_text(nextline))
     ok(r.returncode == 0, f"handoff：値を次の行に書く形 → 合格 {o.strip()[:80]}")
@@ -902,6 +937,38 @@ def hook(proj, name, data, raw=None):
                           capture_output=True, text=True, env=env)
 
 
+def t_hooks_wiring(tmp):
+    """テンプレートの settings.json がフックを登録し、doctor がそれを確かめる。"""
+    st = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    cmds = {ev: " ".join(h["command"] for g in groups for h in g["hooks"]) for ev, groups in st.get("hooks", {}).items()}
+    for ev, script in (("SessionStart", "session_start.py"), ("UserPromptSubmit", "record_prompt.py"), ("Stop", "check_record.py")):
+        ok(script in cmds.get(ev, "") and "${CLAUDE_PROJECT_DIR}" in cmds.get(ev, ""), f"settings.json の {ev} に {script}")
+    def run_cmd(cmd, root, data):
+        return subprocess.run(["sh", "-c", cmd], input=json.dumps(data), capture_output=True, text=True,
+                              env={**os.environ, "CLAUDE_PROJECT_DIR": str(root)})
+    empty = tmp / "no hooks"
+    empty.mkdir()
+    for ev, cmd in cmds.items():
+        r = run_cmd(cmd, empty, {"session_id": "s", "cwd": str(empty), "prompt": "q"})
+        ok(r.returncode == 0 and r.stdout == "", f"{ev}：フックのファイルがなくても終了コード 0（質問や終了を止めない） rc={r.returncode}")
+    p, _ = setup_into(tmp, base_answers("build", "new"), "w1")
+    shutil.copytree(ROOT / ".claude", p / ".claude", dirs_exist_ok=True)
+    def doctor_hooks():
+        r = subprocess.run([sys.executable, TOOLS / "doctor.py", "--root", p], capture_output=True, text=True)
+        lines = r.stdout.splitlines()
+        return lines[lines.index("フック") + 1:lines.index("フック") + 3] if "フック" in lines else []
+    shutil.copytree(TOOLS, p / "_tools", dirs_exist_ok=True)
+    r = run_cmd(cmds["SessionStart"], p, {"session_id": "s", "cwd": str(p), "source": "startup"})
+    ok(r.returncode == 0 and "起動時の点検" in r.stdout, "settings.json のコマンドで、フックがそのまま動く")
+    r = run_cmd(cmds["SessionStart"], p, {"session_id": "s", "cwd": str(tmp / "no hooks")})
+    ok("仕様：SPEC.md" in r.stdout, "起動時の点検は、cwd がプロジェクトでなくても CLAUDE_PROJECT_DIR を使う")
+    L = doctor_hooks()
+    ok(bool(L) and L[0].lstrip().startswith("OK"), f"doctor：フックが登録されていれば OK {L[:1]}")
+    (p / ".claude" / "settings.json").write_text('{"permissions": {}}', encoding="utf-8")
+    L = doctor_hooks()
+    ok(bool(L) and L[0].lstrip().startswith("--") and "check_record.py" in L[0], f"doctor：登録がなければ注意（NG にしない） {L[:1]}")
+
+
 def t_hooks(tmp):
     """記録の控え（UserPromptSubmit）と、記録の漏れの確認（Stop）。"""
     hooks_src = ROOT / ".claude" / "hooks"
@@ -940,6 +1007,9 @@ def t_hooks(tmp):
        "Stop：記録がなければ、Claude に 1 回促す（additionalContext）")
     r, o = stop(pr, active=True)
     ok(r.returncode == 0 and o == {}, "Stop：stop_hook_active が true なら何もしない（2 回は促さない）")
+    r, o = stop(pr, active=False)
+    ok(r.returncode == 0 and o == {}, "Stop：同じ質問で 2 回は促さない（stop_hook_active が false でも）")
+    ask(pr)
     conv(pr, "new", "try", "--title", "試し")
     r, o = stop(pr)
     ok(o != {}, "Stop：conv.py new で作っただけの空の記録は、記録済みと数えない")
@@ -1123,11 +1193,33 @@ def t_seed(tmp):
     hits, _, _ = seed_score(tmp, "p2b", [n3], "月額 330000 円は誤りでは")
     ok(hits == [True], "anchor で検出：桁区切りのカンマがなくても")
     st = {"id": 1, "file": "report.md", "kind": "step", "line": 4, "anchor": "3. 保存してから、サ", "anchor_at": 0,
-          "original": "3. 保存してから、サービスを再起動する。", "seeded": "", "context": ""}
+          "original": "3. 保存してから、サービスを再起動する。", "seeded": "", "context": "", "grams": ["てから、サービス", "保存してから、サ"]}
     hits, _, _ = seed_score(tmp, "p3", [st], "「保存してから、サービス」の手順が抜けている")
     ok(hits == [True], "step は消した行の先頭の連続 8 字で検出")
     hits, _, _ = seed_score(tmp, "p4", [st], "手順が 1 つ抜けている")
     ok(hits == [False], "step：手順が抜けているだけの報告は見逃し")
+    old_st = {k: v for k, v in st.items() if k != "grams"}
+    hits, _, _ = seed_score(tmp, "p5", [old_st], "「保存してから、サービス」の手順が抜けている")
+    ok(hits == [False], "step：grams のない古い答えは、行番号だけで採点する")
+    cmds = tmp / "cmds.md"
+    cmds.write_text("".join(f"{i}. `python3 _tools/run_{i}.py` を実行して、結果の{'一二三四'[i-1]}番目の表を確かめる\n" for i in range(1, 5)), encoding="utf-8")
+    od, kd = tmp / "cmds_out.md", tmp / "cmds.json"
+    run(sd, "seed", "--kinds", "step", "--in", cmds, "--out", od, "--key", kd, "--n", 1)
+    common = tmp / "common.md"
+    common.write_text("`python3 _tools/x.py` を実行して、の説明が良い\n", encoding="utf-8")
+    r = run(sd, "score", "--key", kd, "--report", common)
+    ok("見逃し" in r.stdout and "  検出" not in r.stdout, f"step：ほかの行にもあるありふれた並びでは検出にしない {r.stdout[:80]!r}")
+    deleted = load(kd)["seeded"][0]["original"]
+    common.write_text(f"「{deleted}」がない\n", encoding="utf-8")
+    ok("  検出" in run(sd, "score", "--key", kd, "--report", common).stdout, "step：消した行を引用すれば検出")
+
+    print("seed：行番号を並べるだけの報告は判定しない")
+    guess = tmp / "guess.md"
+    guess.write_text("".join(f"{i}行目\n" for i in range(1, 400)), encoding="utf-8")
+    kg = tmp / "guess.key.json"
+    kg.write_text(json.dumps({"seeded": [dict(n3, line=3)], "manual": []}, ensure_ascii=False), encoding="utf-8")
+    r = run(sd, "score", "--key", kg, "--report", guess)
+    ok(r.returncode == 1 and "判定できません" in r.stdout, f"当てずっぽうの大量の行番号は判定せず不合格 {r.stdout[-80:]!r}")
 
     print("seed：採点の負例")
     hits, _, _ = seed_score(tmp, "n1", [n3], "13行目の記述が気になる")
@@ -1152,6 +1244,17 @@ def t_seed(tmp):
     ok(hits == [False, False], "フォルダ：ファイル名のない行番号だけの指摘は見逃し")
     hits, _, _ = seed_score(tmp, "n6c", [fa, fb], "a.md:3 と b.md:3", mode="dir")
     ok(hits == [True, True], "フォルダ：ファイル名:行 の形は両方検出")
+
+    short = tmp / "short.md"
+    short.write_text("".join(f"項目 {i} は {i * 100 + 7} 円\n" for i in range(1, 31)), encoding="utf-8")
+    od, kd = tmp / "short_out.md", tmp / "short.key.json"
+    run(sd, "seed", "--in", short, "--out", od, "--key", kd, "--n", 3)
+    guess.write_text("".join(f"{i}行目\n" for i in range(1, 31)), encoding="utf-8")
+    r = run(sd, "score", "--key", kd, "--report", guess)
+    ok(r.returncode == 1 and "判定できません" in r.stdout, f"短い文書で全行を並べた報告も判定しない {r.stdout[-80:]!r}")
+    guess.write_text("".join(f"{k['line']}行目\n" for k in load(kd)["seeded"]) + "1行目 2行目 4行目 5行目 9行目\n", encoding="utf-8")
+    r = run(sd, "score", "--key", kd, "--report", guess)
+    ok(r.returncode == 0 and "3/3" in r.stdout, "短い文書でも、数件の余分な指摘は判定する")
 
     print("seed：種類ごとの率と「見つかりにくい種類」")
     items = [dict(n3, line=3), dict(n3, line=4), dict(n_neg, line=9), dict(n_neg, line=10, kind="negation")]
@@ -1267,6 +1370,32 @@ def t_publish(tmp):
     ok(r.returncode == 1 and "個人の絶対パス" in r.stdout, "日本語と空白のファイル名も読み飛ばさない")
     d = repo("p10", {"keep.txt": f"{key}\n", ".claude/publish-allow.txt": "# 検査用\nkeep.txt\n"})
     ok(check(d).returncode == 0, "除外の一覧のファイルは、中身の検査から外す")
+    print("publish：見逃しやすい形")
+    d = repo("q1", {"secret.cfg": "A=1\n"})
+    git(d, "mv", "secret.cfg", ".env"); commit(d, "rename", noreply)
+    r = check(d, "--range", "HEAD~1..HEAD")
+    ok(r.returncode == 1 and ".env" in r.stdout, "改名で .env にしても不合格")
+    ok(check(repo("q2", {}, email="taro.noreply@gmail.com")).returncode == 1, "メールの途中の noreply は認めない")
+    ok(check(repo("q3", {}, email="noreply@github.com")).returncode == 0, "noreply@ のアドレスは認める")
+    for i, msg in enumerate((f"fix {home}a", f"token {key}", "x\n\nCo-Authored-By: Taro <taro@example.com>")):
+        d = repo(f"q4{i}", {}); commit(d, msg, noreply)
+        r = check(d)
+        ok(r.returncode == 1 and "メッセージ" in r.stdout and "taro@example.com" not in r.stdout, f"コミットメッセージの {msg.split()[0]!r} は不合格")
+    d = repo("q5", {}); commit(d, "x\n\nCo-Authored-By: Claude <noreply@anthropic.com>", noreply)
+    ok(check(d).returncode == 0, "noreply の Co-Authored-By は合格")
+    forms = ["cd /Us" + "ers/taro", '"\\/Us' + 'ers\\/taro\\/x"', "gh" + "s_" + "A1b2" * 6, "sk" + "-proj-" + "A1b2" * 6,
+             "-----BEGIN" + " PGP PRIVATE KEY BLOCK-----"]
+    for i, f in enumerate(forms):
+        ok(check(repo(f"q6{i}", {"a.txt": f + "\n"})).returncode == 1, f"見逃しやすい形 {i} は不合格")
+    ok(check(repo("q7", {"u.md": "https://example.com/Us" + "ers/list と /Users/<名前>\n"})).returncode == 0,
+       "URL の中の /Users/ と説明の書き方は合格")
+    ok(check(repo("q9", {"w.txt": "C:" + chr(92) + "Us" + "ers" + chr(92) + "Public" + chr(92) + "x\n"})).returncode == 0,
+       "共有の Public フォルダは個人のパスとしない")
+    d = git_repo(tmp / "q8", commit=False)
+    (d / "a.txt").write_text(key + "\n", encoding="utf-8"); git(d, "add", "a.txt")
+    r = check(d, "--worktree")
+    ok(r.returncode == 1 and "秘密らしい" in r.stdout, "コミットがまだないリポジトリでも、--worktree で足したものを見る")
+
     print("publish：--worktree と --range、上流")
     d = repo("p11", {})
     (d / "new.md").write_text(f"{home}x\n", encoding="utf-8")
@@ -1287,7 +1416,7 @@ def t_publish(tmp):
 
 
 def main():
-    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish"]
+    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:

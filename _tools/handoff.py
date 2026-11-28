@@ -115,7 +115,8 @@ def check_message(text):
         found.setdefault(name, bool(val) or any(l.strip() for l in msg[i + 1:nxt]))
     for name, forms in LABELS:
         if name not in found:
-            problems.append(f"{name}: {forms[0]} の行がありません")
+            other = f"（{'／'.join(forms[1:])} でもよい）" if len(forms) > 1 else ""
+            problems.append(f"{name}: {forms[0]} の行がありません{other}")
         elif not found[name]:
             problems.append(f"{name}: {forms[0]} が空です")
     return problems

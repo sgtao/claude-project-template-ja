@@ -5,8 +5,8 @@
 記録があれば控えを消す。1 日より古い控えは、どのセッションのものでも消す。
 
 動き（.claude/hooks/config.json の record_check。既定は remind）:
-  remind : Claude に 1 回だけ「記録してから終えて」と返す（hookSpecificOutput.additionalContext。
-           stop_hook_active が true のときは何もしない＝同じ応答の中で 2 回は促さない）
+  remind : Claude に 1 回だけ「記録してから終えて」と返す（hookSpecificOutput.additionalContext）。
+           促したことを控えに書き、同じ質問では 2 回促さない（stop_hook_active が true のときも何もしない）
   notify : 利用者に「記録がまだです」と見せるだけ（systemMessage。Claude は続けない）
   off    : 何もしない
 セットアップ前（仕様のファイルか 02_conversations/ がない）は何もしない。どんな失敗でも終了コード 0。
@@ -27,12 +27,14 @@ try:
         h.clean_old_pending(root)
         p = h.pending_dir(root) / f"{h.safe_id(data.get('session_id'))}.json"
         if p.exists():
-            at = json.loads(p.read_text(encoding="utf-8")).get("at", 0)
+            pend = json.loads(p.read_text(encoding="utf-8"))
+            at = pend.get("at", 0)
             if h.latest_record_mtime(root) > at:
                 p.unlink()
             else:
                 mode = h.config(root).get("record_check", "remind")
-                if mode == "remind" and not data.get("stop_hook_active"):
+                if mode == "remind" and not data.get("stop_hook_active") and not pend.get("reminded"):
+                    p.write_text(json.dumps({**pend, "reminded": True}, ensure_ascii=False), encoding="utf-8")
                     print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": REMIND}},
                                      ensure_ascii=False))
                 elif mode == "notify":

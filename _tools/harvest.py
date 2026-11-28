@@ -107,10 +107,10 @@ def project_markers(project, diff_lines):
     return marks
 
 
-def classify(project, template):
+def classify(project, template, trees=TREES):
     """[(分類, プロジェクトの相対パス, テンプレートの相対パス, 差分の行)] を返す。"""
     project, template = Path(project).resolve(), Path(template).resolve()
-    pairs = {r: r for r in files_in(project, TREES, FILES) | files_in(template, TREES, FILES)}
+    pairs = {r: r for r in files_in(project, trees, FILES) | files_in(template, trees, FILES)}
     # 規則のファイル：CLAUDE.md は常に比べる。後付け（CLAUDE.template.md あり）なら、それも比べる
     # （CLAUDE.md にはプロジェクトで足したルールが、CLAUDE.template.md にはテンプレートの規則の写しがある）
     pairs["CLAUDE.md"] = "CLAUDE.md"

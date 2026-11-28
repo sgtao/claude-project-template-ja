@@ -35,6 +35,7 @@ python3 _tools/doctor.py
 
 進行中の既存プロジェクトに入れるときは、手順 1 の代わりに、テンプレートの親フォルダで次を実行する
 （既存のファイルは上書きしない。詳しくは [docs/usecases.md](docs/usecases.md) の「後付けの始め方」）。
+既存の `.claude/settings.json` があるときは、フックは自動では入らない。表示される案内のとおりに `hooks` の節を手で写す。
 
 ```bash
 python3 claude-project-template-ja/_tools/adopt.py --target my-app            # 試し
@@ -65,6 +66,7 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | 3. 反復 | マイルストーンを 1 つずつ。検査 → 計画と差分の突き合わせ → 記録 → コミット | `/milestone` |
 | 4. 検証 | 機械検査、実物の通し、独立した審査、仕込み検査 | `/verify` |
 | 5. 出力 | ★承認の後、最終の出力 | |
+| 公開の前 | 公開するリポジトリは、push の前に作者欄のメール・個人の絶対パス・秘密らしい文字列（コミットメッセージを含む）を点検する | `check_publish.py` |
 | 区切り | セッションを終える・別セッションに渡す | `/handoff` |
 | 次の版 | 版の記録を `04_logs/` に締め、次の版の計画（`PLAN.md`）を作る | `/next-cycle` |
 | 随時 | 一文の依頼を、最初に 1 回だけ聞いて、止まらず実行し、自己評価して直す | `/go` |
@@ -89,7 +91,9 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | `_examples/` | ヒアリングの質問、答えとプロンプトの見本、検査の見本 → [説明](_examples/README.md) |
 | `.claude/skills/` | スキル：`setup-project`、`milestone`、`go`、`verify`、`handoff`、`next-cycle`、`retro` |
 | `.claude/agents/` | サブエージェント：`reviewer`（Opus、審査）、`implementer`（Sonnet、実装） |
-| `.claude/settings.json` | 権限の初期設定 |
+| `.claude/settings.json` | 権限とフックの初期設定 |
+| `.claude/hooks/` | フック：起動時の点検（仕様と状態・次の一手・最新の引き継ぎメモ・待ち・未コミットの 5 行）、質問の原文の控え、記録の漏れの知らせ（1 回だけ）。止めるときは `config.json` を直す（`record_check`：remind／notify／off、`session_status`：on／off）。git の履歴があるリポジトリで使う |
+| `.claude/publish-allow.txt` | `check_publish.py` の中身の検査から外すファイルの一覧 |
 | `.mcp.json.example` | MCP の設定例（有効化は手動）→ [手順](docs/setup-mcp-and-skills.md) |
 
 セットアップや作業の途中で作られるもの（ひな形は `_templates/_<ファイル名>`）：

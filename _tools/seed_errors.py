@@ -47,6 +47,7 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
+STEP_MARK = re.compile(r"^\s*\d+[.)]\s+")
 NUM_RE = re.compile(r"(?<![\w.\-])\d[\d,]*(?:\.\d+)?(?![\w\-])")
 UNIT_RE = re.compile(r"(?<![\w.\-])\d[\d,]*(?:\.\d+)?[ \u00a0]?(分(?![のけ割類析])|秒|%|pt|px|em|件|個(?![人別])|円|ドル)(?![A-Za-z])")
 UNIT_SWAP = {"分": "秒", "秒": "分", "%": "pt", "pt": "%", "px": "em", "em": "px", "件": "個", "個": "件",
@@ -316,13 +317,19 @@ def cmd_seed(a):
             "context": shown.strip()[:80]}))
     key = [{"id": n, "file": docs[fi]["file"], "line": line, **item}
            for n, (fi, line, item) in enumerate(sorted(key, key=lambda k: k[:2]), 1)]
+    rest = "\n".join(x for fi, d in enumerate(docs) for i, x in enumerate(d["lines"]) if (fi, i) not in removed)
+    for item in key:  # 消した行は、ほかの行にない 8 字の並びだけを引用の手がかりにする
+        if item["kind"] == "step":
+            body = STEP_MARK.sub("", item["original"])
+            item["grams"] = [body[i:i + 8] for i in range(len(body) - 7) if body[i:i + 8] not in rest]
 
     for fi, d in enumerate(docs):
         dest = Path(a.out) / d["file"] if folder else Path(a.out)
         if folder:
             dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text("".join(x for i, x in enumerate(d["lines"]) if (fi, i) not in removed), encoding="utf-8")
-    answer = {"seeded": key, "manual": [], "mode": "dir" if folder else "file"}
+    total_lines = sum(1 for fi, d in enumerate(docs) for i in range(len(d["lines"])) if (fi, i) not in removed)
+    answer = {"seeded": key, "manual": [], "mode": "dir" if folder else "file", "lines": total_lines}
     if folder:
         answer["files"] = [d["file"] for d in docs]
     else:
@@ -372,8 +379,7 @@ def anchor_cited(item, report):
     if not anchor:
         return False
     if item.get("kind") == "step":
-        head = anchor[:12]
-        return any(head[i:i + 8] in report for i in range(len(head) - 7))
+        return any(g in report for g in item.get("grams", []))  # grams のない古い答えは、行番号だけで採点する
     value = item.get("seeded", "")
     at = item.get("anchor_at", anchor.find(value))
     if not value or at < 0 or anchor[at:at + len(value)] != value:
@@ -383,9 +389,23 @@ def anchor_cited(item, report):
                for a in range(len(pre) + 1) for b in range(len(post) + 1) if a + b >= 3)
 
 
+def cited_line_count(report):
+    """報告の中の、行番号の指摘の種類の数。"""
+    return len({m for rx in (r"(?<!\d)(\d+)\s*行目", r"(?<![A-Za-z0-9])L(\d+)(?!\d)", r"\.md:(\d+)")
+                for m in re.findall(rx, report)})
+
+
 def cmd_score(a):
     key = json.loads(Path(a.key).read_text(encoding="utf-8"))
     report = Path(a.report).read_text(encoding="utf-8")
+    num = len(key.get("seeded", []))
+    cited, limit = cited_line_count(report), max(40, 8 * num)
+    if key.get("lines"):  # 短い文書では、行数の半分を超える指摘も判定しない
+        limit = min(limit, max(num + 5, key["lines"] // 2))
+    if cited > limit:
+        print(f"判定できません：行番号の指摘が {cited} 件あり、仕込み {num} 件に対して多すぎる（上限 {limit}）。"
+              "当てずっぽうと区別できないので、指摘ごとに理由を書かせて審査をやり直してください")
+        sys.exit(1)
     found, total, by_kind = 0, 0, {}
     for k in key.get("seeded", []):
         total += 1

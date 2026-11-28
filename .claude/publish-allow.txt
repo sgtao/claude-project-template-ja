@@ -1,3 +1,1 @@
-# check_publish.py の中身の検査から外すファイル（1 行 1 パス、glob 可）。検査の型や検査用の文字列そのものを書くファイル
-_tools/check_publish.py
-_tools/selftest.py
+# check_publish.py の中身の検査から外すファイル（1 行 1 パス、glob 可）。見本の値を持つファイルなど、外す理由を横に書く

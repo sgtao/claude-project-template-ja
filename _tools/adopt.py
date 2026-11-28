@@ -3,19 +3,21 @@
 
 始め方の「後付け」（adopt）で使う。既存のファイルは上書きしない。既定は試し（予定だけ出す）で、--apply で実行する。
 
-  置くもの      : _tools/、_templates/、_examples/hearing/、HISTORY.md、.claude/skills/*、.claude/agents/*、
-                  02_conversations/・05_evals/・04_logs/ の README.md
+  置くもの      : _tools/、_templates/、_examples/hearing/、HISTORY.md、.claude/skills/*、.claude/agents/*、.claude/hooks/*、
+                  .claude/publish-allow.txt、02_conversations/・05_evals/・04_logs/・06_handoff/ の README.md
   既存があれば  : そのファイル・フォルダは置かない（「既存のまま」と表示する）
   CLAUDE.md     : なければ置く。あれば CLAUDE.template.md として置き、--link のときだけ、既存の CLAUDE.md の末尾に
                   取り込みの 1 行（@CLAUDE.template.md）を足す
-  settings.json : なければ置く。あれば .claude/settings.template.json として置き、足りない権限を表示する（書き換えない）
+  settings.json : なければ置く。あれば .claude/settings.template.json として置き、足りない権限とフックを表示する（書き換えない）
   .gitignore    : 仕組みが要る行（秘密の情報、個人設定、Python のキャッシュ、一時フォルダ）のうち、足りないものだけを
                   末尾に足す。build/ などの汎用の行は、表示だけする
   名前の衝突    : _tools/ などが、テンプレートのものでない中身で既にあるときは、何も変えずに止める
   README.md     : 触らない
   --update      : 古い版のテンプレートで始めたプロジェクトを新しくする。テンプレートが持つもの（_tools/、_templates/、
                   _examples/hearing/ の中のファイル）は同じ名前のファイルを上書きし、足りないスキル・エージェント・
-                  フォルダを足す。ファイルは消さない。同じ名前のスキル・エージェントで中身が違うものは、表示だけする
+                  フォルダを足す。ファイルは消さない。同じ名前のスキル・エージェント・フックで中身が違うものは、表示だけする。
+                  上書きするファイルのうち、プロジェクトで直した可能性があるもの（テンプレートのどの版とも違う）には印を付け、
+                  --apply では上書き前の写しを _to_delete/adopt-backup-<日時>/ に残す
 
 使い方:
   python3 _tools/adopt.py --target ../my-app            # 試し
@@ -24,22 +26,27 @@
 その後、対象のフォルダで Claude Code を開き、/setup-project で始め方に「後付け」を選ぶ。
 """
 import argparse
+import datetime
 import filecmp
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
 
+import harvest
+
 ROOT = Path(__file__).resolve().parent.parent
 TREES = ["_tools", "_templates", "_examples/hearing"]
-FILES = ["HISTORY.md", "02_conversations/README.md", "05_evals/README.md", "04_logs/README.md", "06_handoff/README.md"]
+FILES = ["HISTORY.md", "02_conversations/README.md", "05_evals/README.md", "04_logs/README.md", "06_handoff/README.md",
+         ".claude/publish-allow.txt"]
 MARK = "# --- claude-project-template-ja ---"
 # 既存のフォルダ・ファイルがテンプレートのものかを見分ける目印（ないときは名前がぶつかっているとみなして止める）
 OWN = {"_tools": "_tools/setup.py", "_templates": "_templates/_SPEC.md",
        "_examples/hearing": "_examples/hearing/questions.json", "HISTORY.md": None}
 # .gitignore に足すのは、仕組みが要る行だけ。ほかの行（build/ など）は、既存の使い方とぶつかりうるので表示だけする
 GI_NEED = [".env", ".env.*", "!.env.example", "secrets/", ".claude/settings.local.json", "CLAUDE.local.md",
-           "__pycache__/", "*.py[cod]", ".playwright-mcp/", "_to_delete/"]
+           "__pycache__/", "*.py[cod]", ".playwright-mcp/", "_to_delete/", ".work/", "02_conversations/.pending/"]
 SKIP = {"__pycache__", ".DS_Store"}
 
 
@@ -59,6 +66,29 @@ def tree_updates(src_dir, dst_dir):
     return out
 
 
+def missing_hooks(have, want):
+    """want（テンプレートの settings.json）のフックのうち、have にないものを「イベント（スクリプト）」で返す。"""
+    def scripts(settings, event):
+        groups = (settings.get("hooks") or {}).get(event) or []
+        return {m for g in groups for h in g.get("hooks", [])
+                for m in re.findall(r"([A-Za-z0-9_\-]+\.py)", h.get("command", ""))}
+    return [f"{ev}（{s}）" for ev in (want.get("hooks") or {}) for s in sorted(scripts(want, ev) - scripts(have, ev))]
+
+
+def modified_by_project(target):
+    """テンプレートのどの版とも違う（プロジェクトで直した可能性がある）ファイルの相対パス。"""
+    res = harvest.classify(target, ROOT, trees=harvest.TREES + ["_examples/hearing"])
+    return {prel for cls, prel, _, _ in res if cls == "プロジェクトで直した"}
+
+
+def template_has_history():
+    """テンプレートに、過去の版と見比べられる git の履歴（2 コミット以上）があるか。"""
+    if not (ROOT / ".git").exists() or harvest.git(ROOT, "rev-parse", "--is-shallow-repository").strip() == "true":
+        return False  # 浅い clone は、古い版が足りず見比べられない
+    count = harvest.git(ROOT, "rev-list", "--count", "HEAD").strip()
+    return count.isdigit() and int(count) > 1
+
+
 def clashes(target):
     """テンプレートと同じ名前で、中身が別物のフォルダ・ファイル。"""
     out = []
@@ -75,10 +105,19 @@ def clashes(target):
 
 def plan(target, link, update=False):
     acts, notes = [], []  # acts: (種類, 元, 先, 説明)
+    mine = set()
+    if update:
+        if template_has_history():
+            mine = modified_by_project(target)
+        else:
+            notes.append("テンプレートに過去の版と見比べられる git の履歴がないため、プロジェクトで直したファイルかどうかは判定できません。"
+                         "上書きするファイルは、実行後に _to_delete/adopt-backup-*/ の写しと見比べてください")
     for t in TREES:
         dst = target / t
         if dst.exists() and update:
             for src, d, how in tree_updates(ROOT / t, dst):
+                if how == "上書き" and d.relative_to(target).as_posix() in mine:
+                    how = "上書き ※プロジェクトで直した可能性（上書きすると直しが消える）"
                 acts.append(("更新する", src, d, how))
             continue
         acts.append(("既存のまま" if dst.exists() else "置く", ROOT / t, dst, "フォルダ"))
@@ -87,7 +126,7 @@ def plan(target, link, update=False):
         if dst.exists() and update and not filecmp.cmp(ROOT / f, dst, shallow=False):
             notes.append(f"{f} は新しい版と中身が違う（上書きしない。diff {ROOT / f} {dst} で見比べて、手で取り込む）")
         acts.append(("既存のまま" if dst.exists() else "置く", ROOT / f, dst, ""))
-    for kind in ("skills", "agents"):
+    for kind in ("skills", "agents", "hooks"):
         for src in sorted((ROOT / ".claude" / kind).iterdir()):
             if src.name in SKIP:
                 continue
@@ -129,11 +168,15 @@ def plan(target, link, update=False):
                      "既存の settings.json は変えない"))
         try:
             have = json.loads(st.read_text(encoding="utf-8")).get("permissions", {})
-            want = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]
-            for k, vals in want.items():
+            tpl = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+            for k, vals in tpl["permissions"].items():
                 miss = [v for v in vals if v not in have.get(k, [])]
                 if miss:
                     notes.append(f"settings.json の permissions.{k} に足りないもの: {', '.join(miss)}")
+            miss = missing_hooks(json.loads(st.read_text(encoding="utf-8")), tpl)
+            if miss:
+                notes.append(f"settings.json の hooks に足りないもの: {', '.join(miss)}。"
+                             ".claude/settings.template.json の \"hooks\" の節を手で写す（写すまでフックは動かない）")
         except (ValueError, KeyError) as e:
             notes.append(f"既存の settings.json を読めない（{e}）。手で見比べる")
     gi = target / ".gitignore"
@@ -178,9 +221,14 @@ def main():
     if not a.apply:
         print("\n実行するには --apply を付けてください。")
         return
+    backup = target / "_to_delete" / f"adopt-backup-{datetime.datetime.now():%Y%m%d-%H%M%S}"
     for kind, src, dst, _ in acts:
         if kind == "更新する":
             dst.parent.mkdir(parents=True, exist_ok=True)
+            if dst.exists():  # 上書き前の写しを残す
+                b = backup / dst.relative_to(target)
+                b.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(dst, b)
             shutil.copy2(src, dst)
         elif kind == "置く":
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -194,6 +242,8 @@ def main():
         elif kind == "末尾に足す" and dst.name == ".gitignore":
             text = dst.read_text(encoding="utf-8").rstrip("\n") + "\n\n" if dst.exists() else ""
             dst.write_text(text + MARK + "\n" + "\n".join(gi_lines) + "\n", encoding="utf-8")
+    if backup.exists():
+        print(f"\n上書き前の写し: {backup.relative_to(target)}/（直しを戻すなら、ここから取り出す。確かめたら消してよい）")
     if a.update:
         print("\n新しくしました。次の一手: 対象のフォルダで python3 _tools/doctor.py を実行し、「注意」に出たスキル・CLAUDE.md・"
               "HISTORY.md を、テンプレートと見比べて手で取り込む（セットアップのやり直しは要らない）")

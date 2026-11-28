@@ -23,15 +23,16 @@ def session_status_on():
 
 
 def project_dir():
-    env = os.environ.get("CLAUDE_PROJECT_DIR")
-    if env:
-        return Path(env)
+    """CLAUDE_PROJECT_DIR、入力の cwd の順で、_tools/status.py のあるフォルダ。なければこのファイルの 2 つ上。"""
+    cwd = None
     try:
         data = json.loads(sys.stdin.read())
-        if isinstance(data, dict) and isinstance(data.get("cwd"), str) and data["cwd"]:
-            return Path(data["cwd"])
+        cwd = data.get("cwd") if isinstance(data, dict) else None
     except Exception:
         pass
+    for cand in (os.environ.get("CLAUDE_PROJECT_DIR"), cwd):
+        if isinstance(cand, str) and cand and (Path(cand) / "_tools" / "status.py").exists():
+            return Path(cand)
     return HERE.parent.parent
 
 
@@ -42,7 +43,7 @@ def main():
     out = "（起動時の点検）\n"
     try:
         r = subprocess.run([sys.executable, str(root / "_tools" / "status.py"), "--root", str(root)],
-                           capture_output=True, timeout=30)
+                           capture_output=True, timeout=15)
         text = r.stdout.decode("utf-8", "replace").strip()
         out += (text or "点検を実行できませんでした（_tools/status.py の出力が空）") + "\n"
     except Exception:

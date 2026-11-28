@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common_git as cg  # noqa: E402
 import status  # noqa: E402
+from adopt import missing_hooks  # noqa: E402
 
 ROOT = Path(sys.argv[sys.argv.index("--root") + 1]).resolve() if "--root" in sys.argv[:-1] else Path(__file__).resolve().parent.parent
 # テンプレートに最初から入っているファイル
@@ -20,7 +21,9 @@ REQUIRED = ["README.md", "CLAUDE.md", "HISTORY.md", ".gitignore", ".claude/setti
             "02_conversations/README.md", "05_evals/README.md", "04_logs/README.md", "06_handoff/README.md", "_examples/hearing/questions.json",
             "_tools/conv.py", "_tools/setup.py", "_tools/check_spec.py", "_tools/check_cases.py",
             "_tools/check_skill.py", "_tools/selftest.py", "_tools/cycle.py", "_tools/handoff.py", "_tools/gitignore.py",
-            "_tools/common_git.py", "_tools/status.py",
+            "_tools/common_git.py", "_tools/status.py", "_tools/harvest.py", "_tools/check_publish.py", "_tools/adopt.py",
+            ".claude/hooks/_hooklib.py", ".claude/hooks/session_start.py", ".claude/hooks/record_prompt.py",
+            ".claude/hooks/check_record.py", ".claude/hooks/config.json", ".claude/publish-allow.txt",
             "_templates/_gitignore.template", "_templates/gitignore/Python.gitignore",
             "_templates/_PLAN.md", "_templates/_HANDOFF.md", "_templates/_MANUAL-CHECK.md",
             "_templates/_SPEC.md", "_templates/_BRIEF.md", "_templates/_PROGRESS.md",
@@ -28,6 +31,8 @@ REQUIRED = ["README.md", "CLAUDE.md", "HISTORY.md", ".gitignore", ".claude/setti
             "_templates/_KICKOFF.build.md", "_templates/_KICKOFF.knowledge.md",
             "_templates/_PLAYBOOK.md", "_templates/_KICKOFF.craft.md", "_templates/_cases.csv",
             "_templates/_MODE.md", "_templates/_KICKOFF.mode.md"]
+# フックのイベントと、そのスクリプト
+HOOKS = {"SessionStart": "session_start.py", "UserPromptSubmit": "record_prompt.py", "Stop": "check_record.py"}
 # セットアップで作られるファイル（仕様のファイルごと）
 CREATED = {"SPEC.md": ["PROGRESS.md", "DECISIONS.md", "KICKOFF.md"],
            "BRIEF.md": ["PROGRESS.md", "DECISIONS.md", "KICKOFF.md", "LEDGER.csv"],
@@ -87,6 +92,22 @@ def main():
                 report(True, f"{f} は JSON として読める")
             except ValueError as e:
                 report(False, f"{f} が JSON として読めない", str(e))
+
+    print("フック")
+    hooks_dir = ROOT / ".claude" / "hooks"
+    expected = {"hooks": {ev: [{"hooks": [{"command": s}]}] for ev, s in HOOKS.items() if (hooks_dir / s).exists()}}
+    if not expected["hooks"]:
+        print("  --  フックのファイルがない（.claude/hooks/）")
+    else:
+        try:
+            miss = missing_hooks(json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8")), expected)
+        except (OSError, ValueError, AttributeError):
+            miss = list(expected["hooks"])
+        if miss:
+            print(f"  --  注意 settings.json に登録されていないフック: {', '.join(miss)}"
+                  " → テンプレートの .claude/settings.json の hooks の節を写す（使わないなら、そのままでよい。入れたフックを止めるときは .claude/hooks/config.json を off にする）")
+        else:
+            report(True, "フックが settings.json に登録されている")
 
     print("セットアップ")
     active = [n for n in CREATED if (ROOT / n).exists()]
