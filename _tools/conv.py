@@ -6,13 +6,16 @@ new・add（番号の省略時）は、02_conversations/ だけを対象にす�
 
 使い方:
   python3 _tools/conv.py new <kebab-case-topic> --title "題名"
-  python3 _tools/conv.py add --q-title "短い題名" --q-file q.txt --a-file a.md [--changed PATH ...]
+  python3 _tools/conv.py add --q-title "短い題名" [--q-file q.txt] --a-file a.md [--changed PATH ...]
+      --q も --q-file も省くと、フック（.claude/hooks/record_prompt.py）が控えた質問の原文を使い、使った控えを消す。
+      使えるのは控えがちょうど 1 つのときだけ（0 か 2 つ以上なら止まり、--q-file を求める）
   python3 _tools/conv.py toc
   python3 _tools/conv.py find <語...>          # 語はすべて含む。"a|b" で「または」。新しい順
   python3 _tools/conv.py show <番号> <Q番号>   # 例: show 1117-01 2
   python3 _tools/conv.py where <パス>          # 記録にあるパスの今の場所を探す
 """
 import argparse
+import json
 import datetime
 import re
 import sys
@@ -20,6 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CONV = ROOT / "02_conversations"
+PENDING = CONV / ".pending"  # フックが控えた質問の原文
 LOGS = ROOT / "04_logs"
 END = "-----\n[toTop](#totoppage)\n"
 NAME_RE = re.compile(r"^(\d{4})-(\d{2})_(.+)\.md$")
@@ -106,9 +110,25 @@ def cmd_new(a):
     print(f"02_conversations/{name}")
 
 
+def pending_prompt():
+    """フックが控えた質問の原文。ちょうど 1 つのときだけ (原文, パス) を返す。ほかは (None, 理由)。"""
+    fs = sorted(PENDING.glob("*.json")) if PENDING.is_dir() else []
+    if len(fs) != 1:
+        return None, f"控えが {len(fs)} 件あります（ちょうど 1 件のときだけ使えます）。--q-file で質問を渡してください。"
+    try:
+        return json.loads(fs[0].read_text(encoding="utf-8"))["prompt"], fs[0]
+    except (OSError, ValueError, KeyError):
+        return None, f"控えを読めません: {fs[0].name}。--q-file で質問を渡してください。"
+
+
 def cmd_add(a):
     path = resolve(a.file, archive=False)  # 締めたサイクルの記録には書き足さない
     q = read_arg(a.q, a.q_file)
+    used = None
+    if q is None and a.q is None and a.q_file is None:
+        q, used = pending_prompt()
+        if q is None:
+            sys.exit(used)
     ans = read_arg(a.a, a.a_file)
     if q is None or ans is None:
         sys.exit("質問（--q か --q-file）と回答（--a か --a-file）が必要です。")
@@ -120,7 +140,9 @@ def cmd_add(a):
         block += "\n作成・更新したファイル:\n" + "".join(f"- [{c}](../{c})\n" for c in a.changed)
     path.write_text(text.rstrip() + "\n" + block + "\n" + END, encoding="utf-8")
     n = len(split_qas(path.read_text(encoding="utf-8")))
-    print(f"02_conversations/{path.name} Q{n}")
+    if used is not None:
+        used.unlink(missing_ok=True)
+    print(f"02_conversations/{path.name} Q{n}" + ("（質問は控えから）" if used is not None else ""))
 
 
 def cmd_toc(a):

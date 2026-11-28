@@ -891,8 +891,99 @@ def t_status(tmp):
     ok(r.returncode == 0 and len(L) == 6, "hook：config.json が壊れていても終了コード 0（既定の on で動く）")
 
 
+def hook(proj, name, data, raw=None):
+    """proj に写したフックを、Claude Code と同じように標準入力の JSON で動かす。"""
+    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(proj)}
+    return subprocess.run([sys.executable, str(proj / ".claude" / "hooks" / name)], input=raw if raw is not None else json.dumps(data),
+                          capture_output=True, text=True, env=env)
+
+
+def t_hooks(tmp):
+    """記録の控え（UserPromptSubmit）と、記録の漏れの確認（Stop）。"""
+    hooks_src = ROOT / ".claude" / "hooks"
+    def project(name, set_up=True, mode=None):
+        if set_up:
+            pr, _ = setup_into(tmp, base_answers("build", "new"), name)
+        else:
+            pr = tmp / name
+            pr.mkdir()
+        shutil.copytree(hooks_src, pr / ".claude" / "hooks", dirs_exist_ok=True)
+        shutil.copytree(TOOLS, pr / "_tools", dirs_exist_ok=True)
+        (pr / "02_conversations").mkdir(exist_ok=True)
+        if mode:
+            cfg = pr / ".claude" / "hooks" / "config.json"
+            c = json.loads(cfg.read_text(encoding="utf-8")) if cfg.exists() else {}
+            c["record_check"] = mode
+            cfg.write_text(json.dumps(c), encoding="utf-8")
+        return pr
+    def stop(pr, sid="s1", active=False):
+        r = hook(pr, "check_record.py", {"session_id": sid, "cwd": str(pr), "hook_event_name": "Stop", "stop_hook_active": active})
+        return r, (json.loads(r.stdout) if r.stdout.strip() else {})
+    def ask(pr, prompt="質問の原文です\n2 行目", sid="s1"):
+        return hook(pr, "record_prompt.py", {"session_id": sid, "cwd": str(pr), "hook_event_name": "UserPromptSubmit", "prompt": prompt})
+    def conv(pr, *args):
+        return subprocess.run([sys.executable, str(pr / "_tools" / "conv.py"), *map(str, args)], cwd=pr, capture_output=True, text=True)
+
+    print("hooks：控えと、記録の漏れ（remind）")
+    pr = project("h1")
+    r = ask(pr)
+    pend = pr / "02_conversations" / ".pending" / "s1.json"
+    ok(r.returncode == 0 and r.stdout == "" and pend.exists(), "UserPromptSubmit：控えを書き、標準出力は空")
+    ok(pend.exists() and json.loads(pend.read_text(encoding="utf-8"))["prompt"] == "質問の原文です\n2 行目", "控えは原文のまま")
+    r, o = stop(pr)
+    ctx = o.get("hookSpecificOutput", {})
+    ok(r.returncode == 0 and ctx.get("hookEventName") == "Stop" and "記録がまだ" in ctx.get("additionalContext", ""),
+       "Stop：記録がなければ、Claude に 1 回促す（additionalContext）")
+    r, o = stop(pr, active=True)
+    ok(r.returncode == 0 and o == {}, "Stop：stop_hook_active が true なら何もしない（2 回は促さない）")
+    conv(pr, "new", "try", "--title", "試し")
+    r, o = stop(pr)
+    ok(o != {}, "Stop：conv.py new で作っただけの空の記録は、記録済みと数えない")
+    (pr / "a.md").write_text("回答", encoding="utf-8")
+    r = conv(pr, "add", "--q-title", "試し", "--a-file", pr / "a.md")
+    rec = next((pr / "02_conversations").glob("*_try.md")).read_text(encoding="utf-8")
+    ok(r.returncode == 0 and "質問の原文です\n2 行目" in rec and not pend.exists(), f"conv.py add：--q-file を省くと控えを使い、控えを消す {r.stderr.strip()[:60]}")
+    r, o = stop(pr)
+    ok(r.returncode == 0 and o == {}, "Stop：記録があれば何もしない")
+
+    print("hooks：記録が控えより新しければ、控えを消す")
+    ask(pr, "次の質問")
+    import time as _t
+    _t.sleep(0.05)
+    conv(pr, "add", "--q-title", "手で", "--q", "次の質問", "--a", "回答")
+    ok(pend.exists(), "（前提）--q で記録しても控えは残る")
+    r, o = stop(pr)
+    ok(o == {} and not pend.exists(), "Stop：控えより新しい記録があれば、何もせず控えを消す")
+
+    print("hooks：conv.py add の控えが 0・2 件")
+    r = conv(pr, "add", "--q-title", "なし", "--a", "回答")
+    ok(r.returncode != 0 and "0 件" in r.stderr, "控えが 0 件なら止まり、--q-file を求める")
+    ask(pr, "A", sid="s1"); ask(pr, "B", sid="s2")
+    r = conv(pr, "add", "--q-title", "二つ", "--a", "回答")
+    ok(r.returncode != 0 and "2 件" in r.stderr and (pr / "02_conversations/.pending/s2.json").exists(), "控えが 2 件なら止まり、控えは消さない")
+
+    print("hooks：設定（notify・off）とセットアップ前、壊れた入力")
+    pn = project("h2", mode="notify"); ask(pn)
+    r, o = stop(pn)
+    ok(r.returncode == 0 and "記録がまだ" in o.get("systemMessage", "") and "hookSpecificOutput" not in o, "notify：利用者に見せるだけ（systemMessage）")
+    po = project("h3", mode="off"); ask(po)
+    r, o = stop(po)
+    ok(r.returncode == 0 and o == {}, "off：何もしない")
+    pb = project("h4", set_up=False); ask(pb)
+    r, o = stop(pb)
+    ok(r.returncode == 0 and o == {} and not (pb / "02_conversations/.pending").exists(), "セットアップ前：控えも確認もしない")
+    for name in ("record_prompt.py", "check_record.py"):
+        r = hook(pr, name, None, raw="{壊れた")
+        ok(r.returncode == 0 and r.stdout == "", f"{name}：壊れた入力でも終了コード 0・出力なし")
+    old = pr / "02_conversations/.pending/old.json"
+    old.parent.mkdir(exist_ok=True)
+    old.write_text(json.dumps({"at": 1.0, "prompt": "古い"}), encoding="utf-8")
+    stop(pr, sid="other")
+    ok(not old.exists(), "1 日より古い控えは、どのセッションのものでも消す")
+
+
 def main():
-    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor", "harvest", "handoff", "status"]
+    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:
