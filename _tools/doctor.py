@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common_git as cg  # noqa: E402
+import status  # noqa: E402
 
 ROOT = Path(sys.argv[sys.argv.index("--root") + 1]).resolve() if "--root" in sys.argv[:-1] else Path(__file__).resolve().parent.parent
 # テンプレートに最初から入っているファイル
@@ -19,7 +20,7 @@ REQUIRED = ["README.md", "CLAUDE.md", "HISTORY.md", ".gitignore", ".claude/setti
             "02_conversations/README.md", "05_evals/README.md", "04_logs/README.md", "06_handoff/README.md", "_examples/hearing/questions.json",
             "_tools/conv.py", "_tools/setup.py", "_tools/check_spec.py", "_tools/check_cases.py",
             "_tools/check_skill.py", "_tools/selftest.py", "_tools/cycle.py", "_tools/handoff.py", "_tools/gitignore.py",
-            "_tools/common_git.py",
+            "_tools/common_git.py", "_tools/status.py",
             "_templates/_gitignore.template", "_templates/gitignore/Python.gitignore",
             "_templates/_PLAN.md", "_templates/_HANDOFF.md", "_templates/_MANUAL-CHECK.md",
             "_templates/_SPEC.md", "_templates/_BRIEF.md", "_templates/_PROGRESS.md",
@@ -117,6 +118,9 @@ def main():
         print(f"  --  {cmd}: {ver or path or 'なし'}" + ("" if path else "（使う予定があれば入れる。仕様のファイルの「実行環境の版」に書く）"))
     convs = [p for p in (ROOT / "02_conversations").glob("*.md") if p.name != "README.md"]
     print(f"  --  会話の記録: {len(convs)} 件")
+
+    n, oldest, why = status.wait_info(ROOT)
+    print("  --  待ち: " + (status.unreadable(why) if why else f"{n} 件" + (f"（いちばん古い：{oldest}）" if oldest else "")))
 
     print(f"\n結果: NG {ng} 件")
     sys.exit(1 if ng else 0)

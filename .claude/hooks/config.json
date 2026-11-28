@@ -1,0 +1,1 @@
+{"_comment": "フックの動きの設定。record_check：remind（Claude に 1 回だけ記録を促す）／notify（利用者に見せるだけ）／off。session_status：on／off（起動時の 5 行の点検）", "record_check": "remind", "session_status": "on"}

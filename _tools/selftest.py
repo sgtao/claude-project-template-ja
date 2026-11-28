@@ -14,6 +14,9 @@
             03_outputs/ の外の入れ子は、gitlink での追跡なら注意（NG にしない）、そうでなければ表示だけ
   handoff : handoff.py check が、引き継ぎメモの 7 節の 6 項目を点検する（そろえば合格、欠け・空・7 節なしは不合格）。
             実物のメモの形（コミット：、値を次の行に書く形）も合格し、ひな形そのものは不合格になる
+  status  : status.py が 5 行（仕様と状態、次の一手、最新の引き継ぎメモ、待ち、未コミット）を出す。待ちの件数と最古の日、
+            成果物のリポジトリ（両方の形）の未コミット、セットアップ前は 1 行だけ。壊れた PROGRESS でも終了コード 0。
+            SessionStart フック（session_start.py）が入力 JSON から点検を出し、壊れた JSON でも 0、config で off なら出力なし
 
 使い方:
   python3 _tools/selftest.py              # すべて
@@ -743,9 +746,153 @@ def t_handoff(tmp):
     o = r.stdout + r.stderr
     ok(r.returncode == 1 and "0103-01_newest" in o, f"handoff：引数なしで最新が不合格なら不合格 {o.strip()[:80]}")
 
+STATUS_PROGRESS = """# PROGRESS.md — 試し
+
+## 現在地
+- 状態：M2 を実装中（2026-11-26）
+- 次の一手（M2 の続き）：status.py の検査を書く
+- 別の行：数えない
+
+## 待ち
+| 種類 | 内容 | いつから | どこで聞いたか |
+|---|---|---|---|
+| 承認 | git push | 2026-11-25 | 1126-01 Q3 |
+| 判断 | 名前の付け方 | 2026-11-20 | 1120-02 Q1 |
+
+## 仮の前提
+（なし）
+"""
+NO_SETUP_MSG = "セットアップ前です。/setup-project から始めてください"
+
+
+def status_lines(root, *extra):
+    r = run(TOOLS / "status.py", "--root", root, *extra)
+    return r, r.stdout.splitlines()
+
+
+def hook_run(hook, stdin, env_extra=None, drop=("CLAUDE_PROJECT_DIR",), cwd=None):
+    env = {k: v for k, v in os.environ.items() if k not in drop}
+    env.update(env_extra or {})
+    r = subprocess.run([sys.executable, str(hook)], input=stdin, capture_output=True, text=True, env=env, cwd=cwd)
+    return r, r.stdout.splitlines()
+
+
+def t_status(tmp):
+    """status.py の 5 行と、SessionStart フック。"""
+    print("status：セットアップ直後の PROGRESS.md（ひな形から）")
+    p1, r = setup_into(tmp, base_answers("build", "new"), "p1")
+    prog = (p1 / "PROGRESS.md").read_text(encoding="utf-8")
+    ok("## 待ち" in prog and "| 種類 | 内容 | いつから | どこで聞いたか |" in prog
+       and prog.index("## 待ち") < prog.index("## 仮の前提"), "status：PROGRESS のひな形に「## 待ち」の表が「## 仮の前提」の前にある")
+    r, L = status_lines(p1)
+    ok(r.returncode == 0 and len(L) == 5, f"status：5 行出て終了コード 0（{len(L)} 行）")
+    ok(len(L) == 5 and "SPEC.md" in L[0] and "状態：セットアップ直後" in L[0], f"status：1 行目に仕様のファイルと状態 {L[:1]}")
+    ok(len(L) == 5 and "次の一手" in L[1], f"status：2 行目に次の一手 {L[1:2]}")
+    ok(len(L) == 5 and "なし" in L[2], f"status：引き継ぎメモがなければ「なし」 {L[2:3]}")
+    ok(len(L) == 5 and "0 件" in L[3], f"status：待ちの表が空なら 0 件 {L[3:4]}")
+    ok(len(L) == 5 and "git なし" in L[4], f"status：外側が git でなければ「git なし」 {L[4:5]}")
+
+    print("status：待ち 2 行・括弧つきの次の一手・引き継ぎメモ")
+    (p1 / "PROGRESS.md").write_text(STATUS_PROGRESS, encoding="utf-8")
+    r, L = status_lines(p1)
+    ok(len(L) == 5 and "2 件" in L[3] and "2026-11-20" in L[3] and "2026-11-25" not in L[3], f"status：待ち 2 件といちばん古い日 {L[3:4]}")
+    ok(len(L) == 5 and "M2 を実装中" in L[0] and "別の行" not in L[0], f"status：状態の行 {L[:1]}")
+    ok(len(L) == 5 and "status.py の検査を書く" in L[1] and "別の行" not in L[1], f"status：括弧つきの次の一手も拾う {L[1:2]}")
+    (p1 / "06_handoff").mkdir()
+    (p1 / "06_handoff" / "1126-01_old.md").write_text("x", encoding="utf-8")
+    (p1 / "06_handoff" / "1127-02_new.md").write_text("x", encoding="utf-8")
+    (p1 / "06_handoff" / "README.md").write_text("x", encoding="utf-8")
+    r, L = status_lines(p1)
+    ok(len(L) == 5 and "06_handoff/1127-02_new.md" in L[2], f"status：最新の引き継ぎメモのパス {L[2:3]}")
+    (p1 / "PROGRESS.md").write_text(STATUS_PROGRESS.replace("2026-11-20", "来週").replace("2026-11-25", "2026-12-01"), encoding="utf-8")
+    r, L = status_lines(p1)
+    ok(len(L) == 5 and "2 件" in L[3] and "2026-12-01" in L[3], f"status：日付でない値は文字のまま比べる（日付より後）{L[3:4]}")
+
+    print("status：未コミット（外側と、成果物のリポジトリの両方の形）")
+    def project(name, inner):
+        root, _ = setup_into(tmp, base_answers("build", "new"), name)
+        (root / "PROGRESS.md").write_text(STATUS_PROGRESS, encoding="utf-8")
+        git_repo(root, {".gitignore": "03_outputs/\n"})
+        git_repo(root / "03_outputs" / inner if inner else root / "03_outputs", {"a.txt": "a\n"})
+        return root
+    root = project("g-child", "app")
+    (root / "03_outputs" / "app" / "new1.txt").write_text("1", encoding="utf-8")
+    r, L = status_lines(root)
+    ok(len(L) == 5 and "外側 0 件" in L[4] and "03_outputs/app 1 件" in L[4], f"status：03_outputs/<名前>/.git の未コミット 1 件 {L[4:5]}")
+    (root / "memo.txt").write_text("m", encoding="utf-8")
+    r, L = status_lines(root)
+    ok(len(L) == 5 and "外側 1 件" in L[4], f"status：外側の未コミット 1 件 {L[4:5]}")
+    root = project("g-whole", None)
+    (root / "03_outputs" / "n1.txt").write_text("1", encoding="utf-8")
+    (root / "03_outputs" / "n2.txt").write_text("2", encoding="utf-8")
+    r, L = status_lines(root)
+    ok(len(L) == 5 and "03_outputs 2 件" in L[4], f"status：03_outputs/.git の未コミット 2 件 {L[4:5]}")
+
+    print("status：セットアップ前・壊れた PROGRESS")
+    empty = tmp / "empty"
+    empty.mkdir()
+    r, L = status_lines(empty)
+    ok(r.returncode == 0 and L == [NO_SETUP_MSG], f"status：セットアップ前は 1 行だけ {L[:2]}")
+    bad = {"short_cols": STATUS_PROGRESS.replace("| 承認 | git push | 2026-11-25 | 1126-01 Q3 |", "| 承認 |"),
+           "no_section": "# PROGRESS\n\n## 現在地\n- 状態：x\n",
+           "no_file": None, "binary": b"\xff\xfe\x00\x01## \x80\x81\n- \xc3\x28\n", "empty": ""}
+    for k, v in bad.items():
+        q, _ = setup_into(tmp, base_answers("build", "new"), "bad-" + k)
+        pf = q / "PROGRESS.md"
+        if v is None:
+            pf.unlink()
+        elif isinstance(v, bytes):
+            pf.write_bytes(v)
+        else:
+            pf.write_text(v, encoding="utf-8")
+        r, L = status_lines(q)
+        ok(r.returncode == 0 and len(L) == 5 and "Traceback" not in r.stderr, f"status：壊れた PROGRESS（{k}）でも終了コード 0 で 5 行 {r.stderr.strip()[:60]}")
+        if k in ("binary", "no_file"):
+            ok(len(L) == 5 and "読めない" in L[0] and "読めない" in L[3], f"status：{k} は「読めない」と書く {L[:1]}")
+        if k == "short_cols":
+            ok(len(L) == 5 and "2 件" in L[3] and "2026-11-20" in L[3], f"status：列が足りない行も数える {L[3:4]}")
+    r, L = status_lines(tmp / "nothing-here")
+    ok(r.returncode == 0 and len(L) >= 1, f"status：フォルダがなくても終了コード 0 {L[:1]}")
+
+    print("status：SessionStart フック")
+    hk_src = ROOT / ".claude" / "hooks"
+    if not ok((hk_src / "session_start.py").exists() and (hk_src / "config.json").exists(), "hook：session_start.py と config.json がある"):
+        return
+    proj, _ = setup_into(tmp, base_answers("build", "new"), "hk")
+    (proj / "PROGRESS.md").write_text(STATUS_PROGRESS, encoding="utf-8")
+    shutil.copytree(TOOLS, proj / "_tools", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(hk_src, proj / ".claude" / "hooks", ignore=shutil.ignore_patterns("__pycache__"))
+    hook = proj / ".claude" / "hooks" / "session_start.py"
+    sin = json.dumps({"session_id": "x", "cwd": str(proj), "source": "startup"})
+    r, L = hook_run(hook, sin, cwd=tmp)
+    ok(r.returncode == 0 and len(L) == 6 and L[0] == "（起動時の点検）" and "2 件" in L[4], f"hook：入力 JSON の cwd で点検が 6 行（見出し + 5 行）出る {len(L)} 行 {r.stderr.strip()[:60]}")
+    r, L = hook_run(hook, json.dumps({"cwd": str(tmp / "bogus")}), {"CLAUDE_PROJECT_DIR": str(proj)}, cwd=tmp)
+    ok(r.returncode == 0 and len(L) == 6 and "M2 を実装中" in L[1], f"hook：環境変数 CLAUDE_PROJECT_DIR が cwd より優先 {L[1:2]}")
+    r, L = hook_run(hook, "{{{ これは JSON ではない", cwd=tmp)
+    ok(r.returncode == 0 and len(L) == 6, f"hook：壊れた JSON でも終了コード 0 で点検が出る（このファイルの 2 つ上）{len(L)} 行")
+    r, L = hook_run(hook, "", cwd=tmp)
+    ok(r.returncode == 0 and len(L) == 6, "hook：入力が空でも終了コード 0 で点検が出る")
+    r, L = hook_run(hook, json.dumps({"cwd": str(tmp / "empty")}), cwd=tmp)
+    ok(r.returncode == 0 and L[:1] == ["（起動時の点検）"], f"hook：cwd の先に status.py がなくても、見出しは出て終了コード 0 {L[:2]}")
+    lone = tmp / "lone"
+    (lone / ".claude" / "hooks").mkdir(parents=True)
+    shutil.copy2(hook, lone / ".claude" / "hooks" / "session_start.py")
+    r, L = hook_run(lone / ".claude" / "hooks" / "session_start.py", sin, {"CLAUDE_PROJECT_DIR": str(lone)}, cwd=tmp)
+    ok(r.returncode == 0, "hook：status.py がないプロジェクトでも終了コード 0")
+    cfg = proj / ".claude" / "hooks" / "config.json"
+    c = json.loads(cfg.read_text(encoding="utf-8"))
+    ok(c.get("session_status") == "on" and c.get("record_check") == "remind" and "_comment" in c, "hook：config.json の既定は session_status が on、record_check が remind")
+    c["session_status"] = "off"
+    cfg.write_text(json.dumps(c, ensure_ascii=False), encoding="utf-8")
+    r, L = hook_run(hook, sin, cwd=tmp)
+    ok(r.returncode == 0 and r.stdout == "", f"hook：config で session_status が off なら出力なし {r.stdout[:40]!r}")
+    cfg.write_text("{壊れた", encoding="utf-8")
+    r, L = hook_run(hook, sin, cwd=tmp)
+    ok(r.returncode == 0 and len(L) == 6, "hook：config.json が壊れていても終了コード 0（既定の on で動く）")
+
 
 def main():
-    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor", "harvest", "handoff"]
+    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor", "harvest", "handoff", "status"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:
