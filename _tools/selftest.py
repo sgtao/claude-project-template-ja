@@ -613,8 +613,57 @@ def t_doctor(tmp):
        "外側が git でないときは、成果物のリポジトリを表示するだけで、NG にしない")
 
 
+RENAMED = "".join(f"line_{i} = {i}\n" for i in range(10))  # 名前を変えても git が同じファイルと見なせる長さ
+
+
+def t_harvest(tmp):
+    """harvest.py が、模擬のテンプレートの履歴を使って 5 つに分ける。"""
+    tpl = git_repo(tmp / "tpl", {"_tools/a.py": "print('v1')\n", "_tools/b.py": "x = 1\n", "_tools/c.py": "y = 1\n",
+                                 "_tools/old.py": RENAMED, "_tools/gone.py": "only in template\n",
+                                 ".claude/agents/r.md": "---\nname: r\nmodel: opus\n---\nbody\n",
+                                 "CLAUDE.md": "# rules\n- one\n", "HISTORY.md": "# history\n"})
+    (tpl / "_tools/a.py").write_text("print('v2')\n", encoding="utf-8")
+    git(tpl, "mv", "_tools/old.py", "_tools/new.py")
+    (tpl / "_tools/new.py").write_text(RENAMED + "z = 2\n", encoding="utf-8")
+    git(tpl, "add", "-A"); git(tpl, "commit", "-q", "-m", "v2")
+    shutil.copy2(TOOLS / "harvest.py", tpl / "_tools" / "harvest.py") if (TOOLS / "harvest.py").exists() else None
+    prj = tmp / "prj"
+    shutil.copytree(tpl, prj, ignore=shutil.ignore_patterns(".git"))
+    (prj / "SPEC.md").write_text("# SPEC\n", encoding="utf-8")
+    (prj / "_tools/a.py").write_text("print('v1')\n", encoding="utf-8")                    # 古い
+    (prj / "_tools/b.py").write_text("x = 1\ny = 2  # project fix\n", encoding="utf-8")   # 直した
+    (prj / "_tools/c.py").write_bytes(b"y = 1  \r\n")                                        # 改行と行末だけ違う → 報告しない
+    (prj / "_tools/new.py").write_text(RENAMED, encoding="utf-8")                 # 名前を変える前の版 → 古い
+    (prj / "_tools/extra.py").write_text("extra\n", encoding="utf-8")                      # プロジェクトだけ
+    (prj / "_tools/gone.py").unlink()                                                         # テンプレートだけ
+    (prj / ".claude/agents/r.md").write_text("---\nname: r\nmodel: haiku\n---\nbody\n", encoding="utf-8")  # 設定の違い
+    (prj / "CLAUDE.md").write_text("# rules\n- one\n- project rule\n", encoding="utf-8")     # 直した
+    out = tmp / "report.md"
+    r = run(TOOLS / "harvest.py", "--from", prj, "--template", tpl, "--out", out)
+    ok(r.returncode == 0 and out.exists(), f"harvest.py が報告を書く {r.stderr.strip()[:80]}")
+    rep = out.read_text(encoding="utf-8") if out.exists() else ""
+    secs = {}
+    for block in rep.split("\n## ")[1:]:
+        head, _, body = block.partition("\n")
+        secs[head.strip()] = re.findall(r"^- `([^`]+)`", body, re.M)
+    def has(cls, rel):
+        return any(x.split("（")[0] == rel for x in secs.get(cls, []))
+    ok(has("古い", "_tools/a.py"), "過去の版と一致 → 古い")
+    ok(has("古い", "_tools/new.py"), "名前を変える前の版と一致 → 古い（--follow）")
+    ok(has("プロジェクトで直した", "_tools/b.py"), "どの版とも違う → プロジェクトで直した")
+    ok(has("プロジェクトで直した", "CLAUDE.md") and "+- project rule" in rep, "CLAUDE.md に足したルール → 直した（差分つき）")
+    ok(has("設定の違い", ".claude/agents/r.md"), "model: だけ違う → 設定の違い")
+    ok(has("プロジェクトだけ", "_tools/extra.py"), "テンプレートにない → プロジェクトだけ")
+    ok(has("テンプレートだけ", "_tools/gone.py"), "プロジェクトにない → テンプレートだけ")
+    ok(not any("_tools/c.py" in x for v in secs.values() for x in v), "改行と行末の空白だけの違いは報告しない")
+    ok(not any("harvest.py" in x for v in secs.values() for x in v), "同じファイルは報告しない")
+    # プロジェクトの中の写しで、--template なしに動かすと止まる（プロジェクト自身をテンプレートとして比べない）
+    r = run(prj / "_tools" / "harvest.py", "--from", prj) if (prj / "_tools" / "harvest.py").exists() else None
+    ok(r is not None and r.returncode == 2 and "--template" in r.stderr, "プロジェクトの写しからは --template を求めて止まる")
+
+
 def main():
-    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor"]
+    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor", "harvest"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:
