@@ -13,7 +13,7 @@
 | `check_skill.py` | スキルの形の検査（frontmatter、name、description、参照の切れ、未記入） | スキルを作ったとき、直したとき |
 | `seed_errors.py` | 仕込み検査（写しに誤りを入れ、審査が見つけた数を数える） | 最終の出力の前 |
 | `conv.py` | 会話の記録の作成・追記・一覧・検索・表示（`04_logs/` に締めた記録も検索する） | 毎ターン（記録）、過去を参照するとき |
-| `handoff.py` | 引き継ぎメモを `06_handoff/<MMDD-NN>_<話題>.md` に作る（`new`）・最新のメモを探す（`latest`） | セッションの区切り（`/handoff`） |
+| `handoff.py` | 引き継ぎメモを `06_handoff/<MMDD-NN>_<話題>.md` に作る（`new`）・最新のメモを探す（`latest`）・7 節の最初のメッセージの 6 項目を点検する（`check`） | セッションの区切り（`/handoff`） |
 | `gitignore.py` | 成果物のフォルダ（`03_outputs/` の中）に最初の `.gitignore` を作る。複製元の `.gitignore` を優先、制作は github/gitignore の言語別 + 補完、それ以外はテンプレートのもの | セットアップ（自動）、成果物のフォルダを新しく作るとき |
 | `harvest.py` | プロジェクトの仕組みのファイル（`_tools/`・スキル・エージェント・フック・CLAUDE.md）をテンプレートと比べ、古い／設定の違い／プロジェクトで直した／プロジェクトだけ／テンプレートだけ、に分ける（読むだけ） | プロジェクトで直したことをテンプレートに戻すとき（テンプレートの側から `--from <プロジェクト>`） |
 | `cycle.py` | 版を締めて記録を `04_logs/<名前>/` に移し（既定は試し）、次の版の `PLAN.md` を作る | 版の区切り（`/next-cycle`） |
@@ -32,7 +32,7 @@ python3 _tools/check_cases.py --allow-pending
 python3 _tools/check_skill.py .claude/skills/*
 python3 _tools/cycle.py close v0-0-1          # 試し。--apply で実行
 python3 _tools/adopt.py --target ../my-app    # 試し。--apply で実行
-python3 _tools/harvest.py --from ../my-project --out /tmp/harvest.md   # 戻す候補の一覧
+python3 _tools/harvest.py --from ../my-project --out /tmp/harvest.md
 python3 _tools/selftest.py
 ```
 

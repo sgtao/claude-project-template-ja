@@ -12,6 +12,8 @@
   doctor  : doctor.py が、成果物の別リポジトリ（03_outputs/<名前>/.git と 03_outputs/.git）を外側が追跡している、
             または .gitignore に入れていないときに NG にし、正しい形では OK にする。
             03_outputs/ の外の入れ子は、gitlink での追跡なら注意（NG にしない）、そうでなければ表示だけ
+  handoff : handoff.py check が、引き継ぎメモの 7 節の 6 項目を点検する（そろえば合格、欠け・空・7 節なしは不合格）。
+            実物のメモの形（コミット：、値を次の行に書く形）も合格し、ひな形そのものは不合格になる
 
 使い方:
   python3 _tools/selftest.py              # すべて
@@ -662,8 +664,88 @@ def t_harvest(tmp):
     ok(r is not None and r.returncode == 2 and "--template" in r.stderr, "プロジェクトの写しからは --template を求めて止まる")
 
 
+GAME_MSG = """```text
+06_handoff/1123-01_cycle4-m14c-hit-detection.md、SPEC.md、PROGRESS.md、PLAN-cycle4.md の順に読んでから、次をしてください。
+
+やること：PLAN-cycle4.md の M14c（当たり判定を、刃の線分が相手の体のどこかに触れたら当たる、に変える）。引き継ぎメモの 5 の手順 1〜7 を、この順に 1 つずつ。
+範囲：成果物 03_outputs/stickman-blade-duel/ の src/core.js、src/app.js（?debug=hit の表示のみ）、tests/、index.html（node build.mjs で作る）。このリポジトリの PROGRESS.md と DECISIONS.md の追記、02_conversations/ の記録。SPEC.md は触らない。
+確かめ方：成果物のフォルダで NODE_PATH=$(npm root -g) node tests/run_all.mjs が全部合格。新しい検査は、旧判定の版や壊した版で不合格になることを確かめてから使う。見た目は画像を自分で開く。
+コミット：成果物の中のリポジトリに、引き継ぎメモの 5 の (a)〜(d) の分け方で。git push、SPEC.md の変更、ファイルの削除はしない。
+止まる場所：ai_strength の基準が、同じ方法で 2 回失敗したとき（調整の方針は判断が要る）。M14c が終わったとき（結果を報告し、続けるか引き継ぐかを確認する）。まだ M14d 以降には進まない。
+```"""
+FULL_MSG = """```text
+このメモ、SPEC.md、PROGRESS.md の順に読んでから、次をしてください。
+
+やること：M3 を進める。
+範囲：src/ と tests/ だけ。
+確かめ方：python3 -m unittest が全部合格。
+コミットと承認：マイルストーンごとにコミット。git push は承認を待つ。
+止まる場所：M3 が終わったとき。
+```"""
+
+
+def memo_text(msg, with_sec7=True):
+    head = "# 引き継ぎメモ\n\n## 1. 先に結論\n3 行。\n\n## 6. 落とし穴\n- なし\n\n"
+    return head + ("## 7. 次のセッションの最初のメッセージ\n" + msg + "\n" if with_sec7 else "")
+
+
+def t_handoff(tmp):
+    """handoff.py check が、7 節の枠の中の 6 項目を点検する。"""
+    proj = copy_template(tmp / "proj")
+    T = proj / "_tools"
+    H = proj / "06_handoff"
+
+    def check(name, text, *extra):
+        f = tmp / name
+        f.write_text(text, encoding="utf-8")
+        r = run(T / "handoff.py", "check", f, *extra)
+        return r, r.stdout + r.stderr
+
+    r, o = check("full.md", memo_text(FULL_MSG))
+    ok(r.returncode == 0, f"handoff：6 項目そろい → 合格 {o.strip()[:80]}")
+    r, o = check("empty_scope.md", memo_text(FULL_MSG.replace("範囲：src/ と tests/ だけ。", "範囲：")))
+    ok(r.returncode == 1 and "範囲" in o and "止まる場所" not in o, f"handoff：範囲が空 → 不合格で「範囲」だけが出る {o.strip()[:80]}")
+    r, o = check("no_order.md", memo_text(FULL_MSG.replace("このメモ、SPEC.md、PROGRESS.md の順に読んでから、次をしてください。\n\n", "")))
+    ok(r.returncode == 1 and "読む順" in o, f"handoff：読む順の行がない → 不合格 {o.strip()[:80]}")
+    r, o = check("no_label.md", memo_text(FULL_MSG.replace("確かめ方：python3 -m unittest が全部合格。\n", "")))
+    ok(r.returncode == 1 and "確かめ方" in o, f"handoff：確かめ方の行がない → 不合格 {o.strip()[:80]}")
+    r, o = check("commit.md", memo_text(FULL_MSG.replace("コミットと承認：", "コミット：")))
+    ok(r.returncode == 0, f"handoff：コミット：の書き方 → 合格 {o.strip()[:80]}")
+    r, o = check("no_commit.md", memo_text(FULL_MSG.replace("コミットと承認：マイルストーンごとにコミット。git push は承認を待つ。\n", "")))
+    ok(r.returncode == 1 and "コミット" in o, f"handoff：コミットの行がない → 不合格 {o.strip()[:80]}")
+    nextline = FULL_MSG.replace("範囲：src/ と tests/ だけ。", "範囲：\n  src/ と tests/ だけ。\n").replace("やること：M3 を進める。", "やること：\nM3 を進める。")
+    r, o = check("nextline.md", memo_text(nextline))
+    ok(r.returncode == 0, f"handoff：値を次の行に書く形 → 合格 {o.strip()[:80]}")
+    r, o = check("blank_then_label.md", memo_text(FULL_MSG.replace("範囲：src/ と tests/ だけ。", "範囲：\n")))
+    ok(r.returncode == 1 and "範囲" in o, f"handoff：ラベルだけで次の行がすぐ次のラベル → 不合格 {o.strip()[:80]}")
+    r, o = check("no_sec7.md", memo_text(FULL_MSG, with_sec7=False))
+    ok(r.returncode == 1 and "7 節" in o, f"handoff：7 節がない → 不合格（理由が出る） {o.strip()[:80]}")
+    r, o = check("no_fence.md", memo_text(FULL_MSG.replace("```text\n", "").replace("\n```", "")))
+    ok(r.returncode == 1 and "枠" in o, f"handoff：7 節に ```text の枠がない → 不合格（理由が出る） {o.strip()[:80]}")
+    outside = memo_text(FULL_MSG.replace("範囲：src/ と tests/ だけ。", "範囲：")) + "\n## 8. 付録\n範囲：枠の外に書いても数えない\n"
+    r, o = check("outside.md", outside)
+    ok(r.returncode == 1 and "範囲" in o, f"handoff：枠の外の行は数えない → 不合格 {o.strip()[:80]}")
+    r, o = check("game.md", memo_text(GAME_MSG))
+    ok(r.returncode == 0, f"handoff：実物の game のメモの 7 節と同じ形 → 合格 {o.strip()[:80]}")
+    r = run(T / "handoff.py", "check", TPL_DIR.parent / "_HANDOFF.md")
+    o = r.stdout + r.stderr
+    ok(r.returncode == 1 and "やること" in o and "範囲" in o, f"handoff：未記入のひな形 → 不合格 {o.strip()[:80]}")
+    r = run(T / "handoff.py", "check", tmp / "nothing.md")
+    ok(r.returncode == 1, "handoff：ファイルがない → 不合格（終了コード 1）")
+    # 引数なし: 最新のメモを見る
+    H.mkdir(exist_ok=True)
+    (H / "0101-01_old.md").write_text(memo_text(FULL_MSG.replace("範囲：src/ と tests/ だけ。", "範囲：")), encoding="utf-8")
+    (H / "0102-01_new.md").write_text(memo_text(FULL_MSG), encoding="utf-8")
+    r = run(T / "handoff.py", "check")
+    ok(r.returncode == 0 and "0102-01_new" in r.stdout, f"handoff：引数なしは最新のメモ（合格の新しい版）を見る {r.stdout.strip()[:80]}")
+    (H / "0103-01_newest.md").write_text(memo_text(FULL_MSG, with_sec7=False), encoding="utf-8")
+    r = run(T / "handoff.py", "check")
+    o = r.stdout + r.stderr
+    ok(r.returncode == 1 and "0103-01_newest" in o, f"handoff：引数なしで最新が不合格なら不合格 {o.strip()[:80]}")
+
+
 def main():
-    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor", "harvest"]
+    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor", "harvest", "handoff"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:
