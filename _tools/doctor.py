@@ -119,6 +119,45 @@ def main():
             report(True, "フックが settings.json に登録されている")
 
     print("セットアップ")
+    print("計画の一覧（04_plans/README.md）")
+    rows = plans.read_rows(ROOT)
+    bad_rows = [r for r in rows if "_bad" in r]
+    good_rows = [r for r in rows if "_bad" not in r]
+    if not rows:
+        print("  --  計画の行: なし（セットアップ前）")
+        if any((ROOT / n).is_file() for n in plans.SPEC_NAMES):
+            print("  --  注意 旧い構成（直下に仕様のファイル）。04_plans/ に移す手順は M4 で用意する")
+    else:
+        for r in bad_rows:
+            report(False, f"表の行が崩れている（列の数が 5 でない）: {r['_bad'].strip()[:40]}",
+                   "python3 _tools/plans.py list で確かめ、列を 5 つにそろえる")
+        if not bad_rows:
+            report(True, "表の行はすべて 5 列")
+        problems = 0
+        for r in good_rows:
+            issues = []
+            if r["状態"] not in plans.STATUSES:
+                issues.append(f"状態 {r['状態']!r} が {' / '.join(plans.STATUSES)} にない")
+            if not plans.PLAN_RE.match(r["フォルダ"]):
+                issues.append("フォルダ名が YYMMDD_<テーマ>_v<X>-<Y>-<Z> の規則に合わない")
+            if not (ROOT / plans.PLANS_DIR / r["フォルダ"]).is_dir():
+                issues.append(f"{plans.PLANS_DIR}/{r['フォルダ']} が実在しない")
+            if issues:
+                problems += 1
+                report(False, f"計画の行 {r['フォルダ']}: " + "、".join(issues),
+                       "状態は 進行中・承認待ち・締め、フォルダ名は YYMMDD_<テーマ>_v<X>-<Y>-<Z> にして、"
+                       "04_plans/ の下に実在するフォルダを指す（python3 _tools/plans.py list で確かめる）")
+        if good_rows and not problems:
+            report(True, "各行の状態・フォルダ名・フォルダの実在")
+        act = [r for r in good_rows if r["状態"] in plans.ACTIVE]
+        if not act:
+            report(False, "進行中か承認待ちの行がない",
+                   "今の計画の行の状態を 進行中 か 承認待ち にする（python3 _tools/plans.py new で足してもよい）")
+        elif len(act) >= 2:
+            report(False, "進行中・承認待ちの行が 2 つ以上ある",
+                   "今の計画は 1 つだけ。終わった計画の状態を 締め にする")
+        else:
+            report(True, f"進行中か承認待ちの計画: {act[0]['フォルダ']}")
     plan = plans.current_plan_dir(ROOT)
     spec_found = plan is not None and plans.spec_path(plan) is not None
     active = [n for n in CREATED if spec_found and (plan / n).exists()]

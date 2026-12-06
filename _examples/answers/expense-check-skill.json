@@ -1,5 +1,6 @@
 {
   "PROJECT_NAME": "経費精算のチェックの手順化",
+  "PLAN_SLUG": "expense-check",
   "KIND": "craft",
   "MODE": "new",
   "GOAL": "毎月の経費精算の申請チェックを、新人でも同じ品質で行える手順書にし、決まった照合はスキルとスクリプトに任せる",

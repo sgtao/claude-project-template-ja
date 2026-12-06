@@ -1,5 +1,6 @@
 {
   "PROJECT_NAME": "管理画面の Vue 3 への移行",
+  "PLAN_SLUG": "frontend-migration",
   "KIND": "build",
   "MODE": "migrate",
   "GOAL": "Vue 2 と Webpack で作った社内の管理画面を、見た目と動作を変えずに Vue 3 と Vite へ移す",

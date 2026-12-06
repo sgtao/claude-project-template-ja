@@ -206,6 +206,60 @@ def t_plans(tmp):
     ok(plans.current_plan_dir(leg) == leg, "旧い構成（直下に仕様）は、直下を返す（移行期の互換）")
 
 
+    print("plans：見本の答え 6 つは PLAN_SLUG を持つ／3 型で計画のフォルダができる")
+    for af in sorted((ROOT / "_examples" / "answers").glob("*.json")):
+        if af.name == "current.json":
+            continue
+        ans = json.loads(af.read_text(encoding="utf-8"))
+        ok(bool(re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", ans.get("PLAN_SLUG", ""))), f"{af.name} に PLAN_SLUG がある（{ans.get('PLAN_SLUG')}）")
+    for ex, doc in (("browser-game", "SPEC.md"), ("contract-review", "BRIEF.md"), ("expense-check-skill", "PLAYBOOK.md")):
+        o, r = setup_into(tmp, json.loads((ROOT / "_examples" / "answers" / f"{ex}.json").read_text(encoding="utf-8")), f"t3-{ex}")
+        d = pdir(o)
+        ok(r.returncode == 0 and d != o and d.name.split("_")[1] == json.loads(
+            (ROOT / "_examples" / "answers" / f"{ex}.json").read_text(encoding="utf-8"))["PLAN_SLUG"]
+           and all((d / n).is_file() for n in (doc, "PROGRESS.md", "KICKOFF.md"))
+           and not any((o / n).exists() for n in (doc, "PROGRESS.md", "KICKOFF.md")),
+           f"{ex}: 仕様・PROGRESS.md・KICKOFF.md が計画のフォルダにあり、直下にない")
+
+    print("plans：doctor が 04_plans/README.md の表の崩れを NG にする（D19）")
+    dr = tmp / "dr"
+    shutil.copytree(ROOT, dr, ignore=shutil.ignore_patterns(".git", ".work", "__pycache__"))
+    git(dr, "init", "-q")
+    ok(run(dr / "_tools" / "setup.py", "--answers", ROOT / "_examples" / "answers" / "browser-game.json").returncode == 0, "（準備）作業用コピーで setup")
+    def doc_ng(root):
+        o = subprocess.run([sys.executable, str(root / "_tools" / "doctor.py"), "--root", str(root)], capture_output=True, text=True).stdout
+        return [l.strip() for l in o.splitlines() if l.startswith("  NG")]
+    base_ng = doc_ng(dr)
+    ok(len(base_ng) == 1 and "合格条件の点検" in base_ng[0], f"表が正しければ、NG は合格条件の点検の 1 件だけ {base_ng}")
+    rd = dr / "04_plans" / "README.md"
+    good = rd.read_text(encoding="utf-8")
+    pf = pdir(dr).name
+    breaks = {"列が足りない行": good + "| 壊れた行 | build |\n",
+              "状態が不正": good.replace("| 進行中 |", "| 完了 |"),
+              "フォルダ名が規則違反": good.replace(pf, "BadName"),
+              "フォルダが実在しない": good.replace(pf, "200101_ghost_v0-1-0"),
+              "進行中が 2 つ": good + "| 261207_second_v0-1-0 | build | 進行中 | 2026-12-07 | 二つ目 |\n",
+              "進行中がない": good.replace("| 進行中 |", "| 締め |")}
+    for tag, body in breaks.items():
+        rd.write_text(body, encoding="utf-8")
+        ng = doc_ng(dr)
+        ok(len(ng) > len(base_ng), f"表の点検：{tag}で NG が増える（{len(ng)} 件）")
+    rd.write_text(good, encoding="utf-8")
+    ok(len(doc_ng(dr)) == 1, "表を元に戻すと NG は 1 件に戻る")
+
+    print("plans：harvest の「テンプレートか」の判定と、adopt の配布一覧")
+    sys.path.insert(0, str(TOOLS))
+    import harvest
+    h1 = git_repo(tmp / "h1", {"04_plans/README.md": (ROOT / "04_plans" / "README.md").read_text(encoding="utf-8")})
+    ok(harvest.is_template(h1), "計画の行がない（表が空）→ テンプレート")
+    run(TOOLS / "plans.py", "new", "--slug", "x", "--date", "261206", "--root", h1)
+    ok(not harvest.is_template(h1), "計画の行がある → テンプレートではない")
+    h2 = git_repo(tmp / "h2", {"SPEC.md": "# s\n"})
+    ok(not harvest.is_template(h2), "旧い構成（直下に仕様）→ テンプレートではない（互換）")
+    adopt_src = (TOOLS / "adopt.py").read_text(encoding="utf-8")
+    ok('"04_plans/README.md"' in adopt_src and (ROOT / "04_plans" / "README.md").is_file(), "adopt の配布一覧に 04_plans/README.md がある")
+
+
 def t_checks(tmp):
     sample = ROOT / "_examples" / "craft-sample"
     print("checks：正例で合格する")
@@ -738,6 +792,7 @@ def t_harvest(tmp):
     (tpl / "_tools/new.py").write_text(RENAMED + "z = 2\n", encoding="utf-8")
     git(tpl, "add", "-A"); git(tpl, "commit", "-q", "-m", "v2")
     shutil.copy2(TOOLS / "harvest.py", tpl / "_tools" / "harvest.py") if (TOOLS / "harvest.py").exists() else None
+    shutil.copy2(TOOLS / "plans.py", tpl / "_tools" / "plans.py")  # harvest.py は同じフォルダの plans.py を読む
     prj = tmp / "prj"
     shutil.copytree(tpl, prj, ignore=shutil.ignore_patterns(".git"))
     (prj / "SPEC.md").write_text("# SPEC\n", encoding="utf-8")

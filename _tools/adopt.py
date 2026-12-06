@@ -4,7 +4,7 @@
 始め方の「後付け」（adopt）で使う。既存のファイルは上書きしない。既定は試し（予定だけ出す）で、--apply で実行する。
 
   置くもの      : _tools/、_templates/、_examples/hearing/、HISTORY.md、.claude/skills/*、.claude/agents/*、.claude/hooks/*、
-                  .claude/publish-allow.txt、02_conversations/・05_evals/・04_logs/・06_handoff/ の README.md
+                  .claude/publish-allow.txt、02_conversations/・05_evals/・04_logs/・04_plans/・06_handoff/ の README.md
   既存があれば  : そのファイル・フォルダは置かない（「既存のまま」と表示する）
   CLAUDE.md     : なければ置く。あれば CLAUDE.template.md として置き、--link のときだけ、既存の CLAUDE.md の末尾に
                   取り込みの 1 行（@CLAUDE.template.md）を足す
@@ -38,8 +38,8 @@ import harvest
 
 ROOT = Path(__file__).resolve().parent.parent
 TREES = ["_tools", "_templates", "_examples/hearing"]
-FILES = ["HISTORY.md", "02_conversations/README.md", "05_evals/README.md", "04_logs/README.md", "06_handoff/README.md",
-         ".claude/publish-allow.txt"]
+FILES = ["HISTORY.md", "02_conversations/README.md", "05_evals/README.md", "04_logs/README.md", "04_plans/README.md",
+         "06_handoff/README.md", ".claude/publish-allow.txt"]
 MARK = "# --- claude-project-template-ja ---"
 # 既存のフォルダ・ファイルがテンプレートのものかを見分ける目印（ないときは名前がぶつかっているとみなして止める）
 OWN = {"_tools": "_tools/setup.py", "_templates": "_templates/_SPEC.md",
@@ -142,7 +142,7 @@ def plan(target, link, update=False):
     own = [n for n in ("SPEC.md", "BRIEF.md", "PLAYBOOK.md", "KICKOFF.md", "PROGRESS.md", "DECISIONS.md") if (target / n).exists()]
     if own and not update:
         notes.append(f"プロジェクトの {', '.join(own)} がある。setup.py はここで止まる。--force を付けると、"
-                     "上書きする前に 04_logs/pre-setup-<日付>/ に写してから作り直す。写した中身は、新しい仕様の"
+                     "上書きする前に 今の計画のフォルダ（04_plans/<日付>_<テーマ>_v0-1-0/）の pre-setup-<日付>/ に写してから作り直す。写した中身は、新しい仕様の"
                      "「今の状態（後付け）」に移す")
     claude = target / "CLAUDE.md"
     if not claude.exists():

@@ -1,5 +1,6 @@
 {
   "PROJECT_NAME": "業務委託契約書のレビュー",
+  "PLAN_SLUG": "contract-review",
   "KIND": "knowledge",
   "GOAL": "取引先から届いた業務委託契約書について、締結の前に確認すべき論点を整理する",
   "DELIVERABLE": "条項レビュー表、相手方への質問 10 問（優先度順）、弁護士に相談する事項の一覧",
