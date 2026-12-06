@@ -46,4 +46,10 @@ Thumbs.db
 *.swp
 
 # local settings
-# 00_references
+00_references/
+01_docs/
+02_conversations/
+03_outputs/
+04_logs/
+05_evals/
+06_handoff/
