@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common_git as cg  # noqa: E402
+import plans  # noqa: E402
 import status  # noqa: E402
 from adopt import missing_hooks  # noqa: E402
 
@@ -22,6 +23,7 @@ REQUIRED = ["README.md", "CLAUDE.md", "HISTORY.md", ".gitignore", ".claude/setti
             "_tools/conv.py", "_tools/setup.py", "_tools/check_spec.py", "_tools/check_cases.py",
             "_tools/check_skill.py", "_tools/selftest.py", "_tools/cycle.py", "_tools/handoff.py", "_tools/gitignore.py",
             "_tools/common_git.py", "_tools/status.py", "_tools/harvest.py", "_tools/check_publish.py", "_tools/adopt.py",
+            "_tools/plans.py", "04_plans/README.md",
             ".claude/hooks/_hooklib.py", ".claude/hooks/session_start.py", ".claude/hooks/record_prompt.py",
             ".claude/hooks/check_record.py", ".claude/hooks/config.json", ".claude/publish-allow.txt",
             "_templates/_gitignore.template", "_templates/gitignore/Python.gitignore",
@@ -37,6 +39,13 @@ HOOKS = {"SessionStart": "session_start.py", "UserPromptSubmit": "record_prompt.
 CREATED = {"SPEC.md": ["PROGRESS.md", "DECISIONS.md", "KICKOFF.md"],
            "BRIEF.md": ["PROGRESS.md", "DECISIONS.md", "KICKOFF.md", "LEDGER.csv"],
            "PLAYBOOK.md": ["PROGRESS.md", "DECISIONS.md", "KICKOFF.md", "05_evals/cases.csv"]}
+# 計画のフォルダの中に作られるファイル（それ以外はリポジトリ直下）
+IN_PLAN = {"PROGRESS.md", "KICKOFF.md"}
+
+
+def shown(path):
+    """表示名。リポジトリ直下のものは名前だけ、計画のフォルダの中のものは ROOT からの相対パス。"""
+    return path.name if path.parent == ROOT else path.relative_to(ROOT).as_posix()
 
 
 def output_repo_section(report):
@@ -110,15 +119,19 @@ def main():
             report(True, "フックが settings.json に登録されている")
 
     print("セットアップ")
-    active = [n for n in CREATED if (ROOT / n).exists()]
-    report(bool(active), f"仕様のファイル: {', '.join(active) or 'まだない（セットアップ前）'}",
+    plan = plans.current_plan_dir(ROOT)
+    spec_found = plan is not None and plans.spec_path(plan) is not None
+    active = [n for n in CREATED if spec_found and (plan / n).exists()]
+    report(bool(active), f"仕様のファイル: {', '.join(shown(plan / n) for n in active) or 'まだない（セットアップ前）'}",
            "python3 _tools/setup.py か /setup-project を実行する")
     report(len(active) <= 1, "仕様のファイルは 1 つだけ", "使わないほうを消す")
     for f in sorted({f for n in active for f in CREATED[n]}):
-        report((ROOT / f).exists(), f"{f}（セットアップで作られる）",
+        path = (plan if f in IN_PLAN else ROOT) / f
+        report(path.exists(), f"{shown(path)}（セットアップで作られる）",
                f"_templates/_{Path(f).name} を写すか、python3 _tools/setup.py --force でやり直す")
     if active:
-        r = subprocess.run([sys.executable, str(ROOT / "_tools" / "check_spec.py"), *active],
+        spec_args = [str(plan / n) for n in active]
+        r = subprocess.run([sys.executable, str(ROOT / "_tools" / "check_spec.py"), *spec_args],
                            capture_output=True, text=True)
         report(r.returncode == 0, "合格条件の点検（check_spec.py）", "python3 _tools/check_spec.py で内容を見る")
 

@@ -26,8 +26,21 @@ def project_root(data):
     return Path(__file__).resolve().parents[2]
 
 
+def _has_spec(root):
+    """今の計画のフォルダに仕様のファイルがあるか（plans.py を使う）。失敗したら直下の SPEC_FILES を見る。"""
+    try:
+        tools = str(root / "_tools")
+        if tools not in sys.path:
+            sys.path.insert(0, tools)
+        import plans
+        d = plans.current_plan_dir(root)
+        return d is not None and plans.spec_path(d) is not None
+    except Exception:
+        return any((root / n).exists() for n in SPEC_FILES)
+
+
 def is_set_up(root):
-    return any((root / n).exists() for n in SPEC_FILES) and (root / "02_conversations").is_dir()
+    return _has_spec(root) and (root / "02_conversations").is_dir()
 
 
 def pending_dir(root):

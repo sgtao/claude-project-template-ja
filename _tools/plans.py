@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""04_plans/ の計画の一覧を読み書きする。標準ライブラリのみで動く（Python 3.9）。
+
+計画は 04_plans/<YYMMDD>_<テーマ>_v<X>-<Y>-<Z>/ のサブフォルダに置く。
+どのフォルダが「今の計画」かは 04_plans/README.md の表の「状態」列で決める。
+表を書き換えるのはこのスクリプトだけ（手で直すなら表の形を崩さない）。
+
+  python3 _tools/plans.py new --slug S [--date YYMMDD] [--version v0-1-0] [--kind build]
+                              [--status 進行中] [--summary ""] [--root <フォルダ>]
+  python3 _tools/plans.py list [--root <フォルダ>]
+  python3 _tools/plans.py current [--root <フォルダ>]
+
+  --root は試し用。既定はこのリポジトリ。
+"""
+import argparse
+import datetime
+import re
+import sys
+from pathlib import Path
+
+DEFAULT_ROOT = Path(__file__).resolve().parent.parent
+PLAN_RE = re.compile(r"^\d{6}_[a-z0-9]+(-[a-z0-9]+)*_v\d+-\d+-\d+$")
+STATUSES = ("進行中", "承認待ち", "締め")
+ACTIVE = ("進行中", "承認待ち")
+KINDS = ("build", "knowledge", "craft")
+SPEC_NAMES = ("SPEC.md", "BRIEF.md", "PLAYBOOK.md")
+README_REL = "04_plans/README.md"
+PLANS_DIR = "04_plans"
+HEADER = ["フォルダ", "種類", "状態", "作成日", "一行の説明"]
+SECTION = "## 計画の一覧"
+HEADER_LINE = "| " + " | ".join(HEADER) + " |"
+SEP_LINE = "|---|---|---|---|---|"
+SKELETON = "\n".join([
+    "# 04_plans",
+    "",
+    "版ごとの計画を、このフォルダのサブフォルダに置く。",
+    "名前の規則は `YYMMDD_<テーマ>_v<X>-<Y>-<Z>`。テーマは英小文字・数字・ハイフンの 1 語。",
+    "状態は 進行中・承認待ち・締め のどれか。進行中か承認待ちの計画は、今の計画としてひとつだけ。種類は build・knowledge・craft。",
+    "この表を書き換えるのは `python3 _tools/plans.py` だけ。手で直すなら表の形（5 列）を崩さない。",
+    "",
+    SECTION,
+    "",
+    HEADER_LINE,
+    SEP_LINE,
+]) + "\n"
+
+
+def _readme(root):
+    return Path(root) / README_REL
+
+
+def _table_row(cells):
+    return "| " + " | ".join(cells) + " |"
+
+
+def _is_sep(cells):
+    return all(re.fullmatch(r":?-{3,}:?", c) for c in cells)
+
+
+def _section_span(lines):
+    """節の見出しの行番号と、節の終わり（次の ## の行、なければ行数）。なければ (None, None)。"""
+    for h, line in enumerate(lines):
+        if line.strip() == SECTION:
+            for e in range(h + 1, len(lines)):
+                if lines[e].strip().startswith("## "):
+                    return h, e
+            return h, len(lines)
+    return None, None
+
+
+def read_rows(root):
+    """「## 計画の一覧」の表のデータ行を辞書のリストで返す。列の数が違う行は {"_bad": 元の行}。"""
+    p = _readme(root)
+    if not p.is_file():
+        return []
+    lines = p.read_text(encoding="utf-8").splitlines()
+    h, e = _section_span(lines)
+    if h is None:
+        return []
+    rows = []
+    for line in lines[h + 1:e]:
+        t = line.strip()
+        if not t.startswith("|"):
+            continue
+        t = t[1:]
+        if t.endswith("|"):
+            t = t[:-1]
+        cells = [c.strip() for c in t.split("|")]
+        if cells == HEADER or _is_sep(cells):
+            continue
+        if len(cells) != 5:
+            rows.append({"_bad": line})
+        else:
+            rows.append(dict(zip(HEADER, cells)))
+    return rows
+
+
+def current_plan_dir(root):
+    """今の計画のフォルダ（Path）か、旧い構成なら root 自身。どちらもなければ None。"""
+    root = Path(root)
+    for r in read_rows(root):
+        if "_bad" in r or r["状態"] not in ACTIVE:
+            continue
+        d = root / PLANS_DIR / r["フォルダ"]
+        if d.is_dir():
+            return d
+        break
+    if any((root / n).is_file() for n in SPEC_NAMES):
+        return root
+    return None
+
+
+def spec_path(plan_dir):
+    """plan_dir の中で SPEC_NAMES のうち最初に存在するファイル。なければ None。"""
+    for n in SPEC_NAMES:
+        p = Path(plan_dir) / n
+        if p.is_file():
+            return p
+    return None
+
+
+def add_row(root, folder, kind, status, date, summary):
+    """表の最後のデータ行（なければ区切り行）の直後に 1 行足す。README か節がなければ作る。"""
+    p = _readme(root)
+    text = p.read_text(encoding="utf-8") if p.is_file() else SKELETON
+    lines = text.splitlines()
+    h, e = _section_span(lines)
+    if h is None:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines += [SECTION, "", HEADER_LINE, SEP_LINE]
+        h, e = _section_span(lines)
+    table = [i for i in range(h + 1, e) if lines[i].strip().startswith("|")]
+    if table:
+        at = table[-1] + 1
+    else:
+        lines[h + 1:h + 1] = ["", HEADER_LINE, SEP_LINE]
+        at = h + 4
+    created = f"20{date[0:2]}-{date[2:4]}-{date[4:6]}"
+    summary = re.sub(r"[\r\n]+", " ", summary.replace("|", "｜"))
+    lines.insert(at, _table_row([folder, kind, status, created, summary]))
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def new_plan(root, slug, date, version="v0-1-0", kind="build", status="進行中", summary=""):
+    """計画のフォルダを作り、表に 1 行足す。作ったフォルダの Path を返す。規則違反は ValueError。"""
+    folder = f"{date}_{slug}_{version}"
+    if not PLAN_RE.match(folder):
+        raise ValueError(
+            f"フォルダ名 {folder} が規則に合いません。規則は YYMMDD_<テーマ>_v<X>-<Y>-<Z>"
+            "（日付は 6 桁、テーマは英小文字・数字・ハイフンの 1 語、版は v0-1-0 の形）"
+        )
+    if status not in STATUSES:
+        raise ValueError(f"状態は {' / '.join(STATUSES)} のどれかです: {status}")
+    if kind not in KINDS:
+        raise ValueError(f"種類は {' / '.join(KINDS)} のどれかです: {kind}")
+    root = Path(root)
+    target = root / PLANS_DIR / folder
+    if target.exists():
+        raise ValueError(f"{folder} はすでにあります")
+    if status in ACTIVE:
+        for r in read_rows(root):
+            if "_bad" not in r and r["状態"] in ACTIVE:
+                raise ValueError(
+                    f"進行中・承認待ちの計画がすでにあります: {r['フォルダ']}"
+                    "（今の計画は 1 つだけです）"
+                )
+    target.mkdir(parents=True)
+    add_row(root, folder, kind, status, date, summary)
+    return target
+
+
+def _rel(path, root):
+    rel = Path(path).resolve().relative_to(Path(root).resolve())
+    return rel.as_posix() if rel.parts else "."
+
+
+def _root_arg(p):
+    p.add_argument("--root", default=str(DEFAULT_ROOT), help="試し用。既定はこのリポジトリ")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="04_plans の計画の一覧を読み書きする（新規・一覧・今の計画）")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    pn = sub.add_parser("new", help="計画のフォルダを作り、表に 1 行足す")
+    pn.add_argument("--slug", required=True, help="テーマ（英小文字・数字・ハイフン）")
+    pn.add_argument("--date", default=datetime.date.today().strftime("%y%m%d"), help="YYMMDD（既定は今日）")
+    pn.add_argument("--version", default="v0-1-0")
+    pn.add_argument("--kind", default="build", help="build / knowledge / craft")
+    pn.add_argument("--status", default="進行中", help="進行中 / 承認待ち / 締め")
+    pn.add_argument("--summary", default="", help="一行の説明")
+    _root_arg(pn)
+    pl = sub.add_parser("list", help="表の行を一覧する")
+    _root_arg(pl)
+    pc = sub.add_parser("current", help="今の計画のフォルダを表示する（なければ終了コード 1）")
+    _root_arg(pc)
+    args = ap.parse_args(argv)
+    root = Path(args.root)
+
+    if args.cmd == "new":
+        try:
+            folder = new_plan(root, args.slug, args.date, args.version, args.kind, args.status, args.summary)
+        except ValueError as e:
+            sys.exit(str(e))
+        print(_rel(folder, root))
+        return 0
+
+    if args.cmd == "list":
+        rows = [r for r in read_rows(root) if "_bad" not in r]
+        if not rows:
+            print("計画はありません（セットアップ前）")
+        for r in rows:
+            print(f"{r['状態']}　{r['フォルダ']}　{r['種類']}　{r['作成日']}")
+        return 0
+
+    d = current_plan_dir(root)
+    if d is None:
+        return 1
+    print(_rel(d, root))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

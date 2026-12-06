@@ -3,15 +3,15 @@
   "## 決定",
   "## 学び（直されたこと、やり直し、検査の見逃し）"
  ],
- "browser-game/KICKOFF.md": [],
- "browser-game/PROGRESS.md": [
+ "browser-game/04_plans/<PLAN>/KICKOFF.md": [],
+ "browser-game/04_plans/<PLAN>/PROGRESS.md": [
   "## 現在地",
   "## チェックリスト",
   "## 仮の前提",
   "## 既知の問題と未検証",
   "## 方針を変えた記録"
  ],
- "browser-game/SPEC.md": [
+ "browser-game/04_plans/<PLAN>/SPEC.md": [
   "## 目的",
   "## 完成物",
   "## 技術",
@@ -22,7 +22,7 @@
   "## 承認が必要な操作",
   "## 人の確認点（最大 3 つ）"
  ],
- "contract-review/BRIEF.md": [
+ "contract-review/04_plans/<PLAN>/BRIEF.md": [
   "## 目的",
   "## 読み手と、読み手が決めること",
   "## 仕事の型",
@@ -37,8 +37,8 @@
   "## 決定",
   "## 学び（直されたこと、やり直し、検査の見逃し）"
  ],
- "contract-review/KICKOFF.md": [],
- "contract-review/PROGRESS.md": [
+ "contract-review/04_plans/<PLAN>/KICKOFF.md": [],
+ "contract-review/04_plans/<PLAN>/PROGRESS.md": [
   "## 現在地",
   "## チェックリスト",
   "## 仮の前提",

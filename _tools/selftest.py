@@ -6,6 +6,8 @@
 検査すること:
   setup   : 見本の答えと、対象 3 × 始め方 4 の 12 通りで setup.py が通り、未展開の記法が残らない。
             始め方ごとの節が、その始め方のときだけ出る。既存の見本の見出しが改修前から消えていない
+  plans   : setup が計画を 04_plans/<日付>_<テーマ>_v0-1-0/ に作る（直下には作らない）。plans.py の new・list・current が、
+            規則に合わない名前、進行中の二重、壊れた行で止まる／壊れない。旧い構成（直下の仕様）は直下を返す
   checks  : check_cases.py・check_skill.py・check_spec.py が、正例で合格、負例で不合格になる
   cycle   : cycle.py が会話と評価を 04_logs/ に移し、移した会話を conv.py で引ける
   adopt   : adopt.py が既存の CLAUDE.md・README.md・settings.json を上書きせず、仕組みを置く
@@ -89,6 +91,14 @@ def setup_into(tmp, answers, name):
     return out, r
 
 
+def pdir(out):
+    """setup の出力の「今の計画のフォルダ」（04_plans/<日付>_<テーマ>_v0-1-0/）。なければ out 自身。"""
+    sys.path.insert(0, str(TOOLS))
+    import plans
+    d = plans.current_plan_dir(out)
+    return d if d is not None else Path(out)
+
+
 def headings(path):
     return [l for l in path.read_text(encoding="utf-8").splitlines()
             if re.match(r"^#{1,3} ", l) and not l.startswith("# ")]
@@ -110,8 +120,9 @@ def t_setup(tmp):
     print("setup：改修前の見出しが残っている（browser-game・contract-review）")
     base = json.loads((TOOLS / "selftest_baseline.json").read_text(encoding="utf-8"))
     for key, hs in base.items():
-        ex, name = key.split("/")
-        p = tmp / f"ex-{ex}" / name
+        ex, name = key.split("/", 1)
+        base_dir = tmp / f"ex-{ex}"
+        p = base_dir / name.replace("<PLAN>", pdir(base_dir).name)
         missing = [h for h in hs if p.exists() and h not in headings(p)] if p.exists() else ["（ファイルがない）"]
         ok(not missing, f"{key} の見出し {len(hs)} 個が残る {missing[:3]}")
 
@@ -123,24 +134,76 @@ def t_setup(tmp):
             if not ok(r.returncode == 0, f"{tag} で setup.py が通る" + (f"（{r.stderr.strip()[:160]}）" if r.returncode else "")):
                 continue
             files = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
-            need = {doc, "KICKOFF.md", "PROGRESS.md", "DECISIONS.md"}
+            pd = pdir(out)
+            pl = pd.relative_to(out).as_posix()
+            need = {f"{pl}/{doc}", f"{pl}/KICKOFF.md", f"{pl}/PROGRESS.md", "DECISIONS.md"}
             need |= {"LEDGER.csv"} if kind == "knowledge" else set()
             need |= {"05_evals/cases.csv"} if kind == "craft" else set()
             others = set(KINDS.values()) - {doc}
-            ok(need <= files and not (others & files), f"{tag} のファイル: {sorted(need - files) or 'すべてある'}")
+            ok(need <= files and not (others & {Path(f).name for f in files}) and not ({doc, "KICKOFF.md", "PROGRESS.md"} & files),
+               f"{tag} のファイル（計画のフォルダ {pl}）: {sorted(need - files) or 'すべてある'}")
             text = "\n".join((out / f).read_text(encoding="utf-8") for f in files if f.endswith(".md"))
             ok(not LEFTOVER.search(text), f"{tag} に未展開の記法がない")
-            spec = (out / doc).read_text(encoding="utf-8")
+            spec = (pd / doc).read_text(encoding="utf-8")
             wrong = [m for md, m in MODE_MARK.items() if (m in spec) != (md == mode)]
             ok(not wrong, f"{tag} の {doc} の始め方の節が正しい {wrong}")
             ok("## 始め方" in spec, f"{tag} の {doc} に「## 始め方」がある")
             m1 = [l for l in spec.splitlines() if l.startswith("| M1 |")]
             ok(len(m1) == 1, f"{tag} の {doc} に M1 がちょうど 1 行ある（{len(m1)} 行）")
-            kick = (out / "KICKOFF.md").read_text(encoding="utf-8") + (out / "PROGRESS.md").read_text(encoding="utf-8")
+            kick = (pd / "KICKOFF.md").read_text(encoding="utf-8") + (pd / "PROGRESS.md").read_text(encoding="utf-8")
             clash = [w for w in M1_STALE if w in kick or w in spec]
             key = M1_KEY.get(mode)
             same = key is None or (m1 and key in m1[0] and key in kick)
             ok(not clash and same, f"{tag} の KICKOFF・PROGRESS・人の確認点が {doc} の M1 と食い違わない {clash or ('' if same else key)}")
+
+
+def t_plans(tmp):
+    """plans.py と、setup が計画を 04_plans/ のサブフォルダに作ること（SPEC の A1）。"""
+    print("plans：setup が計画のフォルダに作る（制作）")
+    out, r = setup_into(tmp, json.loads((ROOT / "_examples" / "answers" / "browser-game.json").read_text(encoding="utf-8")), "pl")
+    pd = pdir(out)
+    name_re = re.compile(r"^\d{6}_[a-z0-9]+(-[a-z0-9]+)*_v\d+-\d+-\d+$")
+    ok(r.returncode == 0 and pd != out and pd.parent == out / "04_plans" and bool(name_re.match(pd.name)),
+       f"計画のフォルダが命名規則どおりにできる {pd.name}")
+    ok(all((pd / n).is_file() for n in ("SPEC.md", "PROGRESS.md", "KICKOFF.md")), "仕様・PROGRESS.md・KICKOFF.md が計画のフォルダの中にある")
+    ok(not any((out / n).exists() for n in ("SPEC.md", "BRIEF.md", "PLAYBOOK.md", "PROGRESS.md", "KICKOFF.md")),
+       "直下に仕様のファイル・PROGRESS.md・KICKOFF.md がない")
+    ok((out / "DECISIONS.md").is_file(), "DECISIONS.md は直下にある（版をまたぐ台帳）")
+    rows = run(TOOLS / "plans.py", "list", "--root", out).stdout.splitlines()
+    ok(len(rows) == 1 and rows[0].startswith("進行中") and pd.name in rows[0], f"04_plans/README.md の「進行中」が 1 行 {rows}")
+    ok(run(TOOLS / "plans.py", "current", "--root", out).stdout.strip() == f"04_plans/{pd.name}", "plans.py current が今の計画のフォルダを返す")
+    ok(f"04_plans/{pd.name}/" in (pd / "KICKOFF.md").read_text(encoding="utf-8"), "KICKOFF.md に計画のフォルダが書かれる")
+    ok(run(TOOLS / "check_spec.py", pd / "SPEC.md").returncode == 1, "check_spec：記入前の仕様は不合格（計画のフォルダの中でも）")
+    r = run(TOOLS / "setup.py", "--answers", out / "_examples" / "answers" / "current.json", "--out", out)
+    ok(r.returncode == 1 and "セットアップ済み" in r.stderr + r.stdout, "計画のフォルダができた後の setup は --force なしで止まる")
+    r = run(TOOLS / "setup.py", "--answers", out / "_examples" / "answers" / "current.json", "--out", out, "--force")
+    ok(r.returncode == 0 and len(list((out / "04_plans").iterdir())) == 2 and bool(list(pd.glob("pre-setup-*/SPEC.md"))),
+       "--force は計画のフォルダを増やさず、上書き前の写しを計画のフォルダの pre-setup-*/ に置く")
+
+    print("plans：new・current の負例")
+    t = tmp / "pl2"
+    (t / "04_plans").mkdir(parents=True)
+    shutil.copy2(ROOT / "04_plans" / "README.md", t / "04_plans" / "README.md")
+    ok(run(TOOLS / "plans.py", "current", "--root", t).returncode == 1, "計画がなければ current は終了コード 1")
+    ok(run(TOOLS / "plans.py", "new", "--slug", "game-ui", "--date", "261206", "--root", t).returncode == 0, "new が計画を作る")
+    for tag, args in {"進行中がすでにある": ["--slug", "other", "--date", "261206"],
+                      "テーマに大文字": ["--slug", "Bad", "--date", "261206", "--status", "締め"],
+                      "テーマに下線": ["--slug", "bad_slug", "--date", "261206", "--status", "締め"],
+                      "日付が 6 桁でない": ["--slug", "ok", "--date", "2612", "--status", "締め"],
+                      "状態が不正": ["--slug", "ok", "--date", "261206", "--status", "完了"]}.items():
+        ok(run(TOOLS / "plans.py", "new", *args, "--root", t).returncode != 0, f"new：{tag}と止まる")
+    ok(run(TOOLS / "plans.py", "new", "--slug", "old", "--date", "261101", "--status", "締め", "--root", t).returncode == 0
+       and len(run(TOOLS / "plans.py", "list", "--root", t).stdout.splitlines()) == 2, "締めの計画は、進行中があっても足せる")
+    sys.path.insert(0, str(TOOLS))
+    import plans
+    rd = t / "04_plans" / "README.md"
+    rd.write_text(rd.read_text(encoding="utf-8") + "| 壊れた行 | build |\n", encoding="utf-8")
+    ok(any("_bad" in x for x in plans.read_rows(t)) and plans.current_plan_dir(t) is not None, "列が足りない行は _bad として読まれ、今の計画の解決は壊れない")
+    leg = tmp / "pl3"
+    leg.mkdir()
+    ok(plans.current_plan_dir(leg) is None, "仕様もない空のフォルダは None")
+    (leg / "SPEC.md").write_text("# s\n", encoding="utf-8")
+    ok(plans.current_plan_dir(leg) == leg, "旧い構成（直下に仕様）は、直下を返す（移行期の互換）")
 
 
 def t_checks(tmp):
@@ -215,6 +278,11 @@ def t_cycle(tmp):
     af = tmp / "a.json"
     af.write_text(json.dumps(base_answers("craft", "new"), ensure_ascii=False), encoding="utf-8")
     ok(run(T / "setup.py", "--answers", af).returncode == 0, "cycle：試しのプロジェクトを setup する")
+    # cycle.py は M3 まで旧い構成（直下に仕様）を前提にする。setup が計画のフォルダに作ったファイルを直下に戻して試す
+    pd = pdir(proj)
+    for n in ("PLAYBOOK.md", "PROGRESS.md", "KICKOFF.md"):
+        shutil.move(str(pd / n), str(proj / n))
+    shutil.rmtree(proj / "04_plans")
     r1 = run(T / "conv.py", "new", "first-talk", "--title", "最初の会話", "--date", "0101")
     run(T / "conv.py", "add", "--q-title", "質問 1", "--q", "目印の質問 ZQX", "--a", "回答")
     r2 = run(T / "conv.py", "new", "keep-talk", "--date", "0101")
@@ -358,17 +426,17 @@ def t_adopt(tmp):
     af0.write_text(json.dumps(base_answers("build", "adopt"), ensure_ascii=False), encoding="utf-8")
     ok(run(own / "_tools" / "setup.py", "--answers", af0).returncode == 1, "--force なしの setup は止まる（負例）")
     r = run(own / "_tools" / "setup.py", "--answers", af0, "--force")
-    bks = sorted((own / "04_logs").glob("pre-setup-*"))
+    bks = sorted(own.glob("04_plans/*/pre-setup-*"))
     ok(r.returncode == 0 and bool(bks) and all((bks[0] / n).exists() and (bks[0] / n).read_text(encoding="utf-8") == f"# my {n}\n"
                                                 for n in ("SPEC.md", "PROGRESS.md")),
-       "--force の setup は、上書きする前の SPEC.md・PROGRESS.md を 04_logs/pre-setup-*/ に写す")
+       "--force の setup は、上書きする前の SPEC.md・PROGRESS.md を計画のフォルダの pre-setup-*/ に写す")
     ok((own / "DECISIONS.md").read_text(encoding="utf-8") == "# my DECISIONS.md\n", "DECISIONS.md は上書きしない")
 
     print("adopt：入れた後に setup（始め方＝後付け）が通る")
     af = tmp / "a.json"
     af.write_text(json.dumps(base_answers("build", "adopt"), ensure_ascii=False), encoding="utf-8")
     r = run(tgt / "_tools" / "setup.py", "--answers", af)
-    ok(r.returncode == 0 and "## 今の状態（後付け）" in (tgt / "SPEC.md").read_text(encoding="utf-8"),
+    ok(r.returncode == 0 and "## 今の状態（後付け）" in (pdir(tgt) / "SPEC.md").read_text(encoding="utf-8"),
        "後付けの SPEC.md ができる")
     ok(run(TOOLS / "adopt.py", "--target", ROOT).returncode == 1, "テンプレートそのものには入れない（負例）")
 
@@ -820,7 +888,7 @@ def t_status(tmp):
     """status.py の 5 行と、SessionStart フック。"""
     print("status：セットアップ直後の PROGRESS.md（ひな形から）")
     p1, r = setup_into(tmp, base_answers("build", "new"), "p1")
-    prog = (p1 / "PROGRESS.md").read_text(encoding="utf-8")
+    prog = (pdir(p1) / "PROGRESS.md").read_text(encoding="utf-8")
     ok("## 待ち" in prog and "| 種類 | 内容 | いつから | どこで聞いたか |" in prog
        and prog.index("## 待ち") < prog.index("## 仮の前提"), "status：PROGRESS のひな形に「## 待ち」の表が「## 仮の前提」の前にある")
     r, L = status_lines(p1)
@@ -832,7 +900,7 @@ def t_status(tmp):
     ok(len(L) == 5 and "git なし" in L[4], f"status：外側が git でなければ「git なし」 {L[4:5]}")
 
     print("status：待ち 2 行・括弧つきの次の一手・引き継ぎメモ")
-    (p1 / "PROGRESS.md").write_text(STATUS_PROGRESS, encoding="utf-8")
+    (pdir(p1) / "PROGRESS.md").write_text(STATUS_PROGRESS, encoding="utf-8")
     r, L = status_lines(p1)
     ok(len(L) == 5 and "2 件" in L[3] and "2026-11-20" in L[3] and "2026-11-25" not in L[3], f"status：待ち 2 件といちばん古い日 {L[3:4]}")
     ok(len(L) == 5 and "M2 を実装中" in L[0] and "別の行" not in L[0], f"status：状態の行 {L[:1]}")
@@ -843,14 +911,14 @@ def t_status(tmp):
     (p1 / "06_handoff" / "README.md").write_text("x", encoding="utf-8")
     r, L = status_lines(p1)
     ok(len(L) == 5 and "06_handoff/1127-02_new.md" in L[2], f"status：最新の引き継ぎメモのパス {L[2:3]}")
-    (p1 / "PROGRESS.md").write_text(STATUS_PROGRESS.replace("2026-11-20", "来週").replace("2026-11-25", "2026-12-01"), encoding="utf-8")
+    (pdir(p1) / "PROGRESS.md").write_text(STATUS_PROGRESS.replace("2026-11-20", "来週").replace("2026-11-25", "2026-12-01"), encoding="utf-8")
     r, L = status_lines(p1)
     ok(len(L) == 5 and "2 件" in L[3] and "2026-12-01" in L[3], f"status：日付でない値は文字のまま比べる（日付より後）{L[3:4]}")
 
     print("status：未コミット（外側と、成果物のリポジトリの両方の形）")
     def project(name, inner):
         root, _ = setup_into(tmp, base_answers("build", "new"), name)
-        (root / "PROGRESS.md").write_text(STATUS_PROGRESS, encoding="utf-8")
+        (pdir(root) / "PROGRESS.md").write_text(STATUS_PROGRESS, encoding="utf-8")
         git_repo(root, {".gitignore": "03_outputs/\n"})
         git_repo(root / "03_outputs" / inner if inner else root / "03_outputs", {"a.txt": "a\n"})
         return root
@@ -877,7 +945,7 @@ def t_status(tmp):
            "no_file": None, "binary": b"\xff\xfe\x00\x01## \x80\x81\n- \xc3\x28\n", "empty": ""}
     for k, v in bad.items():
         q, _ = setup_into(tmp, base_answers("build", "new"), "bad-" + k)
-        pf = q / "PROGRESS.md"
+        pf = pdir(q) / "PROGRESS.md"
         if v is None:
             pf.unlink()
         elif isinstance(v, bytes):
@@ -898,7 +966,7 @@ def t_status(tmp):
     if not ok((hk_src / "session_start.py").exists() and (hk_src / "config.json").exists(), "hook：session_start.py と config.json がある"):
         return
     proj, _ = setup_into(tmp, base_answers("build", "new"), "hk")
-    (proj / "PROGRESS.md").write_text(STATUS_PROGRESS, encoding="utf-8")
+    (pdir(proj) / "PROGRESS.md").write_text(STATUS_PROGRESS, encoding="utf-8")
     shutil.copytree(TOOLS, proj / "_tools", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(hk_src, proj / ".claude" / "hooks", ignore=shutil.ignore_patterns("__pycache__"))
     hook = proj / ".claude" / "hooks" / "session_start.py"
@@ -961,7 +1029,7 @@ def t_hooks_wiring(tmp):
     r = run_cmd(cmds["SessionStart"], p, {"session_id": "s", "cwd": str(p), "source": "startup"})
     ok(r.returncode == 0 and "起動時の点検" in r.stdout, "settings.json のコマンドで、フックがそのまま動く")
     r = run_cmd(cmds["SessionStart"], p, {"session_id": "s", "cwd": str(tmp / "no hooks")})
-    ok("仕様：SPEC.md" in r.stdout, "起動時の点検は、cwd がプロジェクトでなくても CLAUDE_PROJECT_DIR を使う")
+    ok("仕様：04_plans/" in r.stdout and "SPEC.md" in r.stdout, "起動時の点検は、cwd がプロジェクトでなくても CLAUDE_PROJECT_DIR を使う")
     L = doctor_hooks()
     ok(bool(L) and L[0].lstrip().startswith("OK"), f"doctor：フックが登録されていれば OK {L[:1]}")
     (p / ".claude" / "settings.json").write_text('{"permissions": {}}', encoding="utf-8")
@@ -1416,7 +1484,7 @@ def t_publish(tmp):
 
 
 def main():
-    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
+    names = sys.argv[1:] or ["setup", "plans", "checks", "cycle", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:

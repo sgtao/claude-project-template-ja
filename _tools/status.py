@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common_git as cg  # noqa: E402
 import handoff  # noqa: E402  最新のメモの名前の規則（NAME_RE）を使う
+import plans  # noqa: E402  今の計画のフォルダ（旧い構成なら root）を探す
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 SPECS = ("SPEC.md", "BRIEF.md", "PLAYBOOK.md")  # doctor.py の CREATED と同じ 3 種
@@ -40,8 +41,11 @@ def clip(text):
 
 
 def read_progress(root):
-    """(本文, None) か (None, 理由)。理由は「なし」か「読めない」。"""
-    p = Path(root) / "PROGRESS.md"
+    """（今の計画のフォルダの）PROGRESS.md を読む。(本文, None) か (None, 理由)。理由は「なし」か「読めない」。"""
+    plan_dir = plans.current_plan_dir(Path(root))
+    if plan_dir is None:
+        return None, "PROGRESS.md がない"
+    p = plan_dir / "PROGRESS.md"
     if not p.is_file():
         return None, "PROGRESS.md がない"
     try:
@@ -63,7 +67,13 @@ def find_line(text, key):
 
 
 def spec_file(root):
-    return next((n for n in SPECS if (Path(root) / n).exists()), None)
+    """（今の計画のフォルダの）仕様のファイルの、root からの相対パス（posix）。なければ None。"""
+    root = Path(root)
+    plan_dir = plans.current_plan_dir(root)
+    if plan_dir is None:
+        return None
+    p = plans.spec_path(plan_dir)
+    return p.relative_to(root).as_posix() if p is not None else None
 
 
 def date_key(text):

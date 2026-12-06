@@ -7,6 +7,7 @@
       "example": "夜のマンハッタン 30秒映像",
       "required": true
     },
+    {"key": "PLAN_SLUG", "ask": "計画のテーマを、英小文字・数字・ハイフンの 1 語で教えてください。計画のフォルダ名（04_plans/<日付>_<テーマ>_v0-1-0）に使います。", "example": "shooting-game", "default": "project"},
     {
       "key": "KIND",
       "ask": "どの種類の仕事ですか？",
