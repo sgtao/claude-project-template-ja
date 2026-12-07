@@ -56,7 +56,7 @@ cd ../my-app && python3 _tools/doctor.py
 
 その後、`../my-app` で Claude Code を開き、`/setup-project` で始め方に「後付け」を選ぶ。
 `../my-app` に、もとから `SPEC.md`・`PROGRESS.md`・`DECISIONS.md` などがあると、セットアップは止まる。
-`--force` で作り直すと、上書きする前のファイルを `04_logs/pre-setup-<日付>/` に写すので、その中身を新しい仕様の
+`--force` で作り直すと、上書きする前のファイルを、今の計画のフォルダの `pre-setup-<日付>/` に写すので、その中身を新しい仕様の
 「今の状態（後付け）」に移す。
 
 古い版のこのテンプレートで始めたプロジェクトを新しくするときは `--update` を付ける。`_tools/`・`_templates/`・
@@ -67,6 +67,15 @@ cd ../my-app && python3 _tools/doctor.py
 python3 claude-project-template-ja/_tools/adopt.py --target ../old-project --update          # 試し
 python3 claude-project-template-ja/_tools/adopt.py --target ../old-project --update --apply
 ```
+更新の後、直下に `SPEC.md` などがある旧い構成なら、プロジェクトの中で計画を `04_plans/` に移す。
+`.claude/hooks/_hooklib.py` が旧いという注意が出たら、テンプレートの同じファイルで置き換える
+（置き換えないと、移した後は会話の記録の確認などのフックが黙って止まる）。
+
+```bash
+python3 _tools/plans.py migrate --slug my-app            # 試し（予定と注意を出す）
+python3 _tools/plans.py migrate --slug my-app --apply
+```
+
 `--link` は、既存の CLAUDE.md の末尾に `@CLAUDE.template.md` の 1 行を足す（ルールが食い違うときは、既存のほうを優先する）。
 
 ## 成果物を別の git リポジトリに置く形
@@ -77,7 +86,7 @@ my-project/                 ← 作業台（仕様、記録、評価。このテ
 ├── 01_sources/             ← 複製元・参考（読むだけ）
 ├── 03_outputs/my-plugin/   ← 成果物のリポジトリ（独自の .git。作業台の .gitignore に入れる）
 ├── 05_evals/               ← 実物の入力を通した記録
-└── 04_logs/v0-0-1/         ← 締めた版の記録
+└── 04_plans/               ← 版ごとの計画（仕様、進み具合）
 ```
 
 - コミットは、それぞれのリポジトリで行う。報告や `DECISIONS.md` には、どちらのリポジトリのコミットかを書く
@@ -88,12 +97,12 @@ my-project/                 ← 作業台（仕様、記録、評価。このテ
 
 ```
 /setup-project → KICKOFF → /milestone … → /verify → （公開）
-   → /next-cycle（04_logs/<版>/ に締めて、PLAN.md を作る）→ 承認 → /milestone … → /verify → …
+   → /next-cycle（今の計画を締めて、次の版の PLAN.md を作る）→ 承認 → /milestone … → /verify → …
 セッションの区切りごとに /handoff、マイルストーン 3 つごとか版の区切りで /retro
 ```
 
 | 道具 | 役割 |
 |---|---|
 | `/handoff` | `06_handoff/` に引き継ぎメモを作り、次のセッションの最初のメッセージを示す |
-| `/next-cycle` | `cycle.py close` で記録を `04_logs/<版>/` に締め、`cycle.py start` で次の `PLAN.md` を作る。版の途中から `04_logs/<版>/` に計画を置いていたときは `close --merge` |
-| `conv.py toc・find・show` | `02_conversations/` と `04_logs/*/conversations/` の両方を調べる |
+| `/next-cycle` | `cycle.py close` で今の計画を締め、`cycle.py start` で次の版の `PLAN.md` を承認待ちで作る。承認は `plans.py approve` |
+| `conv.py toc・find・show` | `02_conversations/` と、締めた計画のフォルダの `conversations/` を調べる |

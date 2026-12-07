@@ -19,7 +19,7 @@ from adopt import missing_hooks  # noqa: E402
 ROOT = Path(sys.argv[sys.argv.index("--root") + 1]).resolve() if "--root" in sys.argv[:-1] else Path(__file__).resolve().parent.parent
 # テンプレートに最初から入っているファイル
 REQUIRED = ["README.md", "CLAUDE.md", "HISTORY.md", ".gitignore", ".claude/settings.json",
-            "02_conversations/README.md", "05_evals/README.md", "04_logs/README.md", "06_handoff/README.md", "_examples/hearing/questions.json",
+            "02_conversations/README.md", "05_evals/README.md", "06_handoff/README.md", "_examples/hearing/questions.json",
             "_tools/conv.py", "_tools/setup.py", "_tools/check_spec.py", "_tools/check_cases.py",
             "_tools/check_skill.py", "_tools/selftest.py", "_tools/cycle.py", "_tools/handoff.py", "_tools/gitignore.py",
             "_tools/common_git.py", "_tools/status.py", "_tools/harvest.py", "_tools/check_publish.py", "_tools/adopt.py",
@@ -126,7 +126,7 @@ def main():
     if not rows:
         print("  --  計画の行: なし（セットアップ前）")
         if any((ROOT / n).is_file() for n in plans.SPEC_NAMES):
-            print("  --  注意 旧い構成（直下に仕様のファイル）。04_plans/ に移す手順は M4 で用意する")
+            print("  --  注意 旧い構成（直下に仕様のファイル）。python3 _tools/plans.py migrate --slug <テーマ> で、04_plans/ に移す予定を見る（--apply で実行）")
     else:
         for r in bad_rows:
             report(False, f"表の行が崩れている（列の数が 5 でない）: {r['_bad'].strip()[:40]}",

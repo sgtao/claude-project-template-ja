@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """会話履歴（02_conversations/）の作成・追記・検索ツール。標準ライブラリのみで動く。
 
-toc・find・show は、締めたサイクルの記録（04_logs/*/conversations/）も見る。
+toc・find・show は、締めた計画の記録（04_plans/*/conversations/。旧い構成の 04_logs/*/conversations/ も読むだけ）も見る。
 new・add（番号の省略時）は、02_conversations/ だけを対象にする。
 
 使い方:
@@ -24,17 +24,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CONV = ROOT / "02_conversations"
 PENDING = CONV / ".pending"  # フックが控えた質問の原文
-LOGS = ROOT / "04_logs"
+PLANS = ROOT / "04_plans"
+LOGS = ROOT / "04_logs"  # 旧い構成の締めた記録。読むだけ
 END = "-----\n[toTop](#totoppage)\n"
 NAME_RE = re.compile(r"^(\d{4})-(\d{2})_(.+)\.md$")
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv"}
 
 
 def conv_files(archive=True):
-    """記録ファイルを新しい順（更新時刻）で返す。archive なら 04_logs/*/conversations/ も含める。"""
+    """記録ファイルを新しい順（更新時刻）で返す。archive なら 04_plans/*/conversations/（と旧い 04_logs/*/conversations/）も含める。"""
     fs = [p for p in CONV.glob("*.md") if NAME_RE.match(p.name)] if CONV.is_dir() else []
-    if archive and LOGS.is_dir():
-        fs += [p for p in LOGS.glob("*/conversations/*.md") if NAME_RE.match(p.name)]
+    if archive:
+        for base in (PLANS, LOGS):
+            if base.is_dir():
+                fs += [p for p in base.glob("*/conversations/*.md") if NAME_RE.match(p.name)]
     return sorted(fs, key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
 
 

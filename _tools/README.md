@@ -12,13 +12,14 @@
 | `check_cases.py` | 評価ケース表の検査（未実行・不合格・負例なし・証拠のパスの欠け） | 専門作業のマイルストーンごと（途中は `--allow-pending`） |
 | `check_skill.py` | スキルの形の検査（frontmatter、name、description、参照の切れ、未記入） | スキルを作ったとき、直したとき |
 | `seed_errors.py` | 仕込み検査（写しに誤りを入れ、審査が見つけた数を種類ごとに数える。数値・単位・否定・リンク・手順など 7 種類、フォルダも可） | 最終の出力の前 |
-| `conv.py` | 会話の記録の作成・追記・一覧・検索・表示（`04_logs/` に締めた記録も検索する） | 毎ターン（記録）、過去を参照するとき |
+| `conv.py` | 会話の記録の作成・追記・一覧・検索・表示（締めた計画の記録も検索する） | 毎ターン（記録）、過去を参照するとき |
 | `handoff.py` | 引き継ぎメモを `06_handoff/<MMDD-NN>_<話題>.md` に作る（`new`）・最新のメモを探す（`latest`）・7 節の最初のメッセージの 6 項目を点検する（`check`） | セッションの区切り（`/handoff`） |
 | `status.py` | 今どこまで進んでいるかを 5 行で出す（仕様と状態、次の一手、最新の引き継ぎメモ、待ちの件数と最古の日、未コミットの件数）。読むだけ。`--root <フォルダ>` は試し用。起動時のフック（`.claude/hooks/session_start.py`）も呼ぶ | セッションの最初、再開のとき |
 | `gitignore.py` | 成果物のフォルダ（`03_outputs/` の中）に最初の `.gitignore` を作る。複製元の `.gitignore` を優先、制作は github/gitignore の言語別 + 補完、それ以外はテンプレートのもの | セットアップ（自動）、成果物のフォルダを新しく作るとき |
 | `check_publish.py` | 公開前の個人情報の検査（作者欄が noreply のアドレスか、足した行とコミットメッセージの個人の絶対パス・秘密らしい文字列、`.env`（改名を含む））。除外は `.claude/publish-allow.txt` | 公開するリポジトリに push する前（`--worktree` でコミット前の変更も） |
 | `harvest.py` | プロジェクトの仕組みのファイル（`_tools/`・`_templates/`・スキル・エージェント・フック・CLAUDE.md・HISTORY.md）をテンプレートと比べ、古い／設定の違い／プロジェクトで直した／プロジェクトだけ／テンプレートだけ、に分ける（読むだけ） | プロジェクトで直したことをテンプレートに戻すとき（テンプレートの側から `--from <プロジェクト>`） |
-| `cycle.py` | 版を締めて記録を `04_logs/<名前>/` に移し（既定は試し）、次の版の `PLAN.md` を作る | 版の区切り（`/next-cycle`） |
+| `cycle.py` | 今の計画を締め（既定は試し）、次の版の `PLAN.md` を承認待ちで作る | 版の区切り（`/next-cycle`） |
+| `plans.py` | `04_plans/` の計画の一覧、承認（`approve`）、旧い構成からの移行（`migrate`。既定は試し） | 今の計画を調べるとき、承認の後、古いプロジェクトを新しくするとき |
 | `selftest.py` | テンプレートそのものの自己検査（12 通りのセットアップ、検査の正例・負例、サイクル、後付け、成果物の .gitignore、別リポジトリ、逆向きの取り込み、引き継ぎ、起動時の点検、フック、仕込み検査、公開前の検査） | テンプレートを直したとき |
 
 フック（`.claude/hooks/`）は、Claude Code が自動で動かすスクリプト。`status.py` と `common_git.py` を使う。設定は `.claude/hooks/config.json`。
@@ -34,7 +35,7 @@ python3 _tools/seed_errors.py score --key /tmp/key.json --report /tmp/review.md
 python3 _tools/conv.py find 合格条件
 python3 _tools/check_cases.py --allow-pending
 python3 _tools/check_skill.py .claude/skills/*
-python3 _tools/cycle.py close v0-0-1          # 試し。--apply で実行
+python3 _tools/cycle.py close                 # 試し。--apply で実行
 python3 _tools/adopt.py --target ../my-app    # 試し。--apply で実行
 python3 _tools/harvest.py --from ../my-project --out /tmp/harvest.md
 python3 _tools/check_publish.py --repo 03_outputs/app

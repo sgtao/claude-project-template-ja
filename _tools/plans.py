@@ -12,11 +12,15 @@
   python3 _tools/plans.py close [--folder <フォルダ名>] [--root <フォルダ>]     今の計画（進行中）を「締め」にする
   python3 _tools/plans.py approve [--folder <フォルダ名>] [--root <フォルダ>]   承認待ちの PLAN.md を仕様のファイルにして「進行中」にする
 
+  python3 _tools/plans.py migrate --slug S [--version v0-1-0] [--date YYMMDD] [--root <フォルダ>] [--apply]
+                                  旧い構成（直下の仕様・PROGRESS.md・KICKOFF.md と 04_logs/）を 04_plans/ に移す（既定は試し）
+
   --root は試し用。既定はこのリポジトリ。
 """
 import argparse
 import datetime
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -292,6 +296,80 @@ def approve_plan(root, folder=None):
     return target
 
 
+LEGACY_ROOT_FILES = ("PROGRESS.md", "KICKOFF.md")
+LEGACY_NAME_RE = re.compile(r"^v?(\d+)[-.](\d+)[-.](\d+)$")
+KIND_BY_DOC = {v: k for k, v in KIND_DOC.items()}
+
+
+def plan_migration(root, slug, version="v0-1-0", date=None):
+    """旧い構成を 04_plans/ に移す予定を作る。(動作のリスト, 注意のリスト)。動作は (種類, 元, 先)。
+    種類は "計画"（フォルダと表の行を作る）、"移す"（ファイル・フォルダを動かす）。作れないときは ValueError。"""
+    root = Path(root)
+    date = date or datetime.date.today().strftime("%y%m%d")
+    if any(("_bad" in r) or r["状態"] in ACTIVE for r in read_rows(root)):
+        raise ValueError("04_plans/README.md の表に、すでに進行中・承認待ちの計画（または崩れた行）があります。移行は旧い構成にだけ使います")
+    docs = [n for n in SPEC_NAMES if (root / n).is_file()]
+    if len(docs) != 1:
+        raise ValueError("直下の仕様のファイル（SPEC.md・BRIEF.md・PLAYBOOK.md）が " +
+                         ("ありません" if not docs else f"{len(docs)} 個あります（1 個だけにしてください）") + "。旧い構成ではありません")
+    kind = KIND_BY_DOC[docs[0]]
+    cur = f"{date}_{slug}_{version}"
+    if not PLAN_RE.match(cur):
+        raise ValueError(f"フォルダ名 {cur} が規則に合いません（--slug は英小文字・数字・ハイフン、--version は v0-1-0 の形）")
+    acts, notes, taken = [], [], {cur}
+    logs = root / "04_logs"
+    for d in sorted(p for p in logs.iterdir() if p.is_dir()) if logs.is_dir() else []:
+        m = LEGACY_NAME_RE.match(d.name)
+        if d.name.startswith("pre-setup-"):
+            acts.append(("移す", d, root / PLANS_DIR / cur / d.name))
+            continue
+        if not m:
+            notes.append(f"04_logs/{d.name}/ は版の名前（v0-0-1 の形）ではないので移しません（必要なら手で 04_plans/ に移す）")
+            continue
+        name = "v{}-{}-{}".format(*m.groups())
+        rd = d / "README.md"
+        dm = re.search(r"締めた日：(\d{4})-(\d{2})-(\d{2})", rd.read_text(encoding="utf-8")) if rd.is_file() else None
+        cdate = f"{dm.group(1)[2:]}{dm.group(2)}{dm.group(3)}" if dm else date
+        folder = f"{cdate}_{slug}_{name}"
+        if folder in taken or (root / PLANS_DIR / folder).exists():
+            raise ValueError(f"{PLANS_DIR}/{folder} がすでにあります（04_logs/{d.name}/ の移し先と重なります）")
+        taken.add(folder)
+        acts.append(("計画", folder, (kind, "締め", cdate, f"旧い構成から移した記録（04_logs/{d.name}/）")))
+        acts.append(("移す", d, root / PLANS_DIR / folder))
+    acts.insert(0, ("計画", cur, (kind, "進行中", date, "旧い構成から移した今の計画")))
+    for n in (docs[0], *LEGACY_ROOT_FILES):
+        if (root / n).is_file():
+            acts.append(("移す", root / n, root / PLANS_DIR / cur / n))
+    # 表の行は、締めた計画を日付順に、今の計画を最後に足す。そのあとにファイルを動かす
+    acts = sorted((x for x in acts if x[0] == "計画"), key=lambda x: (x[2][1] == "進行中", x[1])) + [x for x in acts if x[0] == "移す"]
+    for k, _, dst in acts:
+        if k == "移す" and Path(dst).exists():
+            raise ValueError(f"移し先 {_rel(dst, root)} がすでにあります")
+    hook = root / ".claude" / "hooks" / "_hooklib.py"
+    if hook.is_file() and "plan_doc" not in hook.read_text(encoding="utf-8"):
+        notes.append(".claude/hooks/_hooklib.py が旧い版です。直下の仕様しか見ないので、移した後はセットアップ前とみなされ、"
+                     "会話の記録の確認などのフックが黙って止まります。テンプレートの同じファイルで置き換えてください"
+                     "（自分で直した箇所があれば手で取り込む）")
+    if logs.is_dir():
+        notes.append("移した後の 04_logs/ には README.md などが残ります。この版では使わないので、不要なら承認を得て消してください")
+    return acts, notes
+
+
+def migrate(root, slug, version="v0-1-0", date=None, apply=False):
+    """旧い構成を 04_plans/ に移す。(動作のリスト, 注意のリスト) を返す。apply=False なら何も変えない。"""
+    root = Path(root)
+    acts, notes = plan_migration(root, slug, version, date)
+    if apply:
+        for kind, a, b in acts:
+            if kind == "計画":
+                k, status, cdate, summary = b
+                add_row(root, a, k, status, cdate, summary)
+            else:
+                Path(b).parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(a), str(b))
+    return acts, notes
+
+
 def _rel(path, root):
     rel = Path(path).resolve().relative_to(Path(root).resolve())
     return rel.as_posix() if rel.parts else "."
@@ -320,6 +398,12 @@ def main(argv=None):
         pp = sub.add_parser(name, help=hp)
         pp.add_argument("--folder", help="対象のフォルダ名（既定は、進行中／承認待ちの 1 つ）")
         _root_arg(pp)
+    pm = sub.add_parser("migrate", help="旧い構成（直下の仕様・04_logs/）を 04_plans/ に移す（既定は試し）")
+    pm.add_argument("--slug", required=True, help="テーマ（英小文字・数字・ハイフン）")
+    pm.add_argument("--version", default="v0-1-0", help="今の計画の版")
+    pm.add_argument("--date", help="今の計画の日付 YYMMDD（既定は今日）")
+    pm.add_argument("--apply", action="store_true", help="実行する（なければ試し）")
+    _root_arg(pm)
     args = ap.parse_args(argv)
     root = Path(args.root)
 
@@ -347,6 +431,22 @@ def main(argv=None):
                 print(f"承認しました: {_rel(approve_plan(root, args.folder), root)}（状態は進行中）")
         except ValueError as e:
             sys.exit(str(e))
+        return 0
+
+    if args.cmd == "migrate":
+        try:
+            acts, notes = migrate(root, args.slug, args.version, args.date, args.apply)
+        except ValueError as e:
+            sys.exit(str(e))
+        print(f"旧い構成を 04_plans/ に移します（{'実行' if args.apply else '試し。何も変えていません'}）")
+        for kind, a, b in acts:
+            if kind == "計画":
+                print(f"  計画  {PLANS_DIR}/{a}/  （{b[1]}。{b[3]}）")
+            else:
+                print(f"  移す  {_rel(a, root)}  →  {_rel(b, root)}")
+        for n in notes:
+            print(f"  注意  {n}")
+        print("" if args.apply else "\n実行するには --apply を付けてください。")
         return 0
 
     d = current_plan_dir(root)
