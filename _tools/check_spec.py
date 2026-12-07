@@ -25,7 +25,8 @@ VAGUE = ("きれい", "綺麗", "滑らか", "自然", "適切", "十分", "リ�
 
 
 def criteria(text):
-    m = re.search(r"^## 合格条件.*?$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    # 「## 合格条件」のほか、PLAN.md が仕様のファイルになったときの「## 6. このサイクルの合格条件」も読む
+    m = re.search(r"^## (?:\d+\.\s*)?(?:この\S*?の)?合格条件.*?$(.*?)(?=^## |\Z)", text, re.M | re.S)
     if not m:
         return None
     return [l.strip() for l in m.group(1).splitlines() if re.match(r"\s*(\d+[.)]|- \[.\]|-)\s+\S", l)]

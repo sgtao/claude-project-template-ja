@@ -76,6 +76,21 @@ def spec_file(root):
     return p.relative_to(root).as_posix() if p is not None else None
 
 
+def pending_plan(root):
+    """今の計画が承認待ちで、正本が PLAN.md のとき、その root からの相対パス（posix）。それ以外は None。"""
+    root = Path(root)
+    row = plans.current_row(root)
+    if row is None or row["状態"] != "承認待ち":
+        return None
+    plan_dir = plans.current_plan_dir(root)
+    if plan_dir is None:
+        return None
+    p = plans.plan_doc(plan_dir)
+    if p is None or p.name != plans.PLAN_FILE:
+        return None
+    return p.relative_to(root).as_posix()
+
+
 def date_key(text):
     """日付として読めれば YYYY-MM-DD にそろえ、読めなければ文字のまま。"""
     m = DATE_RE.search(text)
@@ -149,8 +164,11 @@ def build(root):
     if not root.is_dir():
         return [f"{UNREADABLE}（フォルダがありません: {root}）"]
     spec = spec_file(root)
+    pending = None  # 承認待ちの計画の PLAN.md（root からの相対パス）。仕様のファイルがあるときは使わない
     if spec is None:
-        return [NO_SETUP]
+        pending = pending_plan(root)
+        if pending is None:
+            return [NO_SETUP]
     text, why = read_progress(root)
     lines = []
 
@@ -159,7 +177,8 @@ def build(root):
         state = find_line(text, "状態")
         nxt = find_line(text, "次の一手")
     miss = unreadable(why) if text is None else "見つからない（PROGRESS.md に「- 状態」の行がない）"
-    lines.append(f"仕様：{spec} ／ " + (clip(state) if state else f"状態：{miss}"))
+    head = f"仕様：承認待ち（{pending}）" if pending else f"仕様：{spec}"
+    lines.append(f"{head} ／ " + (clip(state) if state else f"状態：{miss}"))
     lines.append(clip(nxt) if nxt else "次の一手：" + (unreadable(why) if text is None else "見つからない（PROGRESS.md に「- 次の一手」の行がない）"))
 
     try:

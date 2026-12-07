@@ -9,7 +9,9 @@
   plans   : setup が計画を 04_plans/<日付>_<テーマ>_v0-1-0/ に作る（直下には作らない）。plans.py の new・list・current が、
             規則に合わない名前、進行中の二重、壊れた行で止まる／壊れない。旧い構成（直下の仕様）は直下を返す
   checks  : check_cases.py・check_skill.py・check_spec.py が、正例で合格、負例で不合格になる
-  cycle   : cycle.py が会話と評価を 04_logs/ に移し、移した会話を conv.py で引ける
+  cycle   : cycle.py close が今の計画を「締め」にし、cases.csv の写しを cases-result.csv に残して直下を未実行に戻す
+            （会話・引き継ぎ・評価の記録は移さない）。start が次の版を「承認待ち」で作り（版の既定は末尾を上げる）、
+            plans.py approve が PLAN.md を仕様のファイルにして「進行中」にする。未記入の PLAN.md の承認、二重の start、承認待ちの close は止まる
   adopt   : adopt.py が既存の CLAUDE.md・README.md・settings.json を上書きせず、仕組みを置く
   doctor  : doctor.py が、成果物の別リポジトリ（03_outputs/<名前>/.git と 03_outputs/.git）を外側が追跡している、
             または .gitignore に入れていないときに NG にし、正しい形では OK にする。
@@ -28,6 +30,7 @@
   python3 _tools/selftest.py              # すべて
   python3 _tools/selftest.py setup checks # 一部だけ
 """
+import datetime
 import json
 import os
 import re
@@ -247,6 +250,16 @@ def t_plans(tmp):
     rd.write_text(good, encoding="utf-8")
     ok(len(doc_ng(dr)) == 1, "表を元に戻すと NG は 1 件に戻る")
 
+    print("plans：承認待ちの間、doctor は仕様の点検を注意にとどめ、承認の後は点検に戻る（D12）")
+    ok(run(dr / "_tools" / "cycle.py", "close", "--apply").returncode == 0 and run(dr / "_tools" / "cycle.py", "start").returncode == 0,
+       "（準備）close --apply と start で承認待ちの計画を作る")
+    o = subprocess.run([sys.executable, str(dr / "_tools" / "doctor.py"), "--root", str(dr)], capture_output=True, text=True).stdout
+    ok("計画は承認待ち" in o and not doc_ng(dr), f"承認待ち：「注意 計画は承認待ち」が出て、NG は 0 件 {doc_ng(dr)}")
+    pl_ = pdir(dr) / "PLAN.md"
+    pl_.write_text(re.sub(r"\[要記入[^\]]*\]", "記入済み 1（確認：試し）", pl_.read_text(encoding="utf-8")), encoding="utf-8")
+    ok(run(dr / "_tools" / "plans.py", "approve", "--root", dr).returncode == 0 and not doc_ng(dr),
+       f"承認の後は、仕様のファイルの点検に戻り、記入済みなら NG は 0 件 {doc_ng(dr)}")
+
     print("plans：harvest の「テンプレートか」の判定と、adopt の配布一覧")
     sys.path.insert(0, str(TOOLS))
     import harvest
@@ -332,18 +345,12 @@ def t_cycle(tmp):
     af = tmp / "a.json"
     af.write_text(json.dumps(base_answers("craft", "new"), ensure_ascii=False), encoding="utf-8")
     ok(run(T / "setup.py", "--answers", af).returncode == 0, "cycle：試しのプロジェクトを setup する")
-    # cycle.py は M3 まで旧い構成（直下に仕様）を前提にする。setup が計画のフォルダに作ったファイルを直下に戻して試す
-    pd = pdir(proj)
-    for n in ("PLAYBOOK.md", "PROGRESS.md", "KICKOFF.md"):
-        shutil.move(str(pd / n), str(proj / n))
-    shutil.rmtree(proj / "04_plans")
     r1 = run(T / "conv.py", "new", "first-talk", "--title", "最初の会話", "--date", "0101")
     run(T / "conv.py", "add", "--q-title", "質問 1", "--q", "目印の質問 ZQX", "--a", "回答")
     r2 = run(T / "conv.py", "new", "keep-talk", "--date", "0101")
     ok(r1.returncode == 0 and r2.returncode == 0, "cycle：会話の記録を 2 件作る")
     (proj / "05_evals" / "0101-01_run").mkdir()
     (proj / "05_evals" / "0101-01_run" / "README.md").write_text("実行の記録\n", encoding="utf-8")
-    (proj / "PLAN.md").write_text("# 計画\n", encoding="utf-8")
     cases = proj / "05_evals" / "cases.csv"
     cases.write_text("id,kind,input,expected,result,evidence,note\n"
                      "C-01,正例,a,b,合格,0101-01_run/README.md,\n"
@@ -362,60 +369,88 @@ def t_cycle(tmp):
     ok(run(T / "handoff.py", "latest").stdout.strip() == "06_handoff/0101-02_second.md", "latest が最新（同日は連番の大きいほう）を返す")
 
     print("cycle：試し（--apply なし）では何も変えない")
-    before = sorted(p.relative_to(proj).as_posix() for p in proj.rglob("*") if p.is_file())
-    r = run(T / "cycle.py", "close", "v0-0-1", "--keep", "0101-02")
-    after = sorted(p.relative_to(proj).as_posix() for p in proj.rglob("*") if p.is_file())
-    ok(r.returncode == 0 and before == after, "close の試しでファイルが変わらない")
+    snap = lambda: sorted((p.relative_to(proj).as_posix(), p.read_bytes()) for p in proj.rglob("*") if p.is_file())
+    before = snap()
+    r = run(T / "cycle.py", "close")
+    ok(r.returncode == 0 and before == snap(), "close の試しでファイルが変わらない")
 
-    print("cycle：--apply で締める")
-    r = run(T / "cycle.py", "close", "v0-0-1", "--keep", "0101-02", "--apply")
-    log = proj / "04_logs" / "v0-0-1"
+    print("cycle：--apply で今の計画を締める（会話・引き継ぎ・評価の記録は移さない）")
+    pf = pdir(proj)
+    first = pf.name
+    cases_before = cases.read_bytes()
+    r = run(T / "cycle.py", "close", "--apply")
     ok(r.returncode == 0, "close --apply が通る" + (f"（{r.stderr.strip()[:120]}）" if r.returncode else ""))
-    ok((log / "PLAYBOOK.v0-0-1.md").exists() and (proj / "PLAYBOOK.md").exists(), "仕様のファイルは写し（直下に残る）")
-    ok((log / "PLAN.md").exists() and not (proj / "PLAN.md").exists(), "PLAN.md は移る")
-    ok((log / "conversations" / "0101-01_first-talk.md").exists(), "会話の記録が移る")
-    ok((proj / "02_conversations" / "0101-02_keep-talk.md").exists(), "--keep の会話は直下に残る")
-    ok((log / "evals" / "0101-01_run" / "README.md").exists() and (proj / "05_evals" / "cases.csv").exists(),
-       "実行記録は移り、cases.csv は残る")
-    ok((log / "README.md").exists(), "04_logs/v0-0-1/README.md ができる")
-    ok((log / "handoff" / "0101-02_second.md").exists() and not (proj / "06_handoff" / "0101-02_second.md").exists()
-       and (proj / "06_handoff" / "README.md").exists(), "06_handoff/ のメモは移り、README.md は残る")
+    rows = run(T / "plans.py", "list", "--root", proj).stdout.splitlines()
+    ok(len(rows) == 1 and rows[0].startswith("締め"), f"表は 1 行で状態が「締め」 {rows}")
+    ok((pf / "cases-result.csv").exists() and (pf / "cases-result.csv").read_bytes() == cases_before, "cases.csv の写しが cases-result.csv として計画のフォルダに残る（締めた時点のまま）")
+    ok((pf / "PLAYBOOK.md").exists() and (pf / "PROGRESS.md").exists(), "締めた計画のフォルダの仕様・PROGRESS.md はそのまま")
+    ok((proj / "02_conversations" / "0101-01_first-talk.md").exists() and (proj / "02_conversations" / "0101-02_keep-talk.md").exists(),
+       "会話の記録は移らない（直下に残る）")
+    ok((proj / "06_handoff" / "0101-02_second.md").exists() and (proj / "05_evals" / "0101-01_run" / "README.md").exists(),
+       "引き継ぎのメモと評価の実行記録は移らない")
+    ok(not any(p.is_dir() for p in (proj / "04_logs").iterdir()), "04_logs/ に何も作らない")
     h3 = run(T / "handoff.py", "new", "after", "--date", "0101")
-    ok(h3.stdout.strip() == "06_handoff/0101-03_after.md", f"締めた版のメモと番号が重ならない（{h3.stdout.strip()}）")
+    ok(h3.stdout.strip() == "06_handoff/0101-03_after.md", f"メモの番号は続く（{h3.stdout.strip()}）")
     (proj / "06_handoff" / "0101-03_after.md").unlink()
-    ok(run(T / "check_cases.py", log / "evals" / "cases.csv").returncode == 0, "写しの cases.csv は、移した証拠を指して合格のまま")
     body = cases.read_text(encoding="utf-8")
-    ok(body.count("未実行") == 3 and "合格" not in body.replace("前の版 v0-0-1: 合格", "") and "前の版 v0-0-1" in body,
+    ok(body.count("未実行") == 3 and "合格" not in body.replace("前の版 v0-1-0: 合格", "") and "前の版 v0-1-0" in body,
        "直下の cases.csv は未実行に戻り、前の版の結果は note に残る")
     r = run(T / "check_cases.py", cases)
     ok(r.returncode == 1 and "証拠のパスがない" not in r.stdout, "直下は「未実行」で止まり、消えた証拠のパスでは落ちない")
-    ok(run(T / "cycle.py", "close", "v0-0-1").returncode == 1, "同じ名前で 2 回締めると止まる（負例）")
-
-    print("cycle：移した会話を conv.py で引ける")
+    ok(run(T / "cycle.py", "close", "--apply").returncode == 1, "進行中の計画がないと close は止まる（負例）")
     r = run(T / "conv.py", "show", "0101-01", "1")
-    ok(r.returncode == 0 and "ZQX" in r.stdout, "conv.py show で移した記録を表示できる")
-    r = run(T / "conv.py", "find", "ZQX")
-    ok("0101-01 Q1" in r.stdout, "conv.py find で移した記録を見つける")
-    r = run(T / "conv.py", "new", "third", "--date", "0101")
-    ok(r.stdout.strip().endswith("0101-03_third.md"), f"移した記録と番号が重ならない（{r.stdout.strip()}）")
+    ok(r.returncode == 0 and "ZQX" in r.stdout, "会話の記録は、締めた後も conv.py show で引ける")
 
-    print("cycle：版の途中で作ったフォルダに --merge で足す")
-    pre = proj / "04_logs" / "v0-0-2"
-    pre.mkdir()
-    (pre / "README.md").write_text("先に置いた計画の説明\n", encoding="utf-8")
-    ok(run(T / "cycle.py", "close", "v0-0-2").returncode == 1, "既存のフォルダには --merge なしでは足さない（負例）")
-    r = run(T / "cycle.py", "close", "v0-0-2", "--merge", "--keep", "0101-02", "--apply")
-    ok(r.returncode == 0 and (pre / "README_cycle.md").exists()
-       and (pre / "README.md").read_text(encoding="utf-8") == "先に置いた計画の説明\n", "--merge で既存の README.md を残して足す")
-    ok(cases.read_text(encoding="utf-8").count("前の版 v0-0-1: 合格") == 3,
+    print("cycle：次の計画を承認待ちで始める（D12・D24）")
+    r = run(T / "cycle.py", "start")
+    ok(r.returncode == 0, "start が通る" + (f"（{r.stderr.strip()[:120]}）" if r.returncode else ""))
+    nxt = pdir(proj)
+    ok(nxt.name == first.replace("v0-1-0", "v0-1-1"), f"版の既定は末尾を 1 つ上げる（{nxt.name}）")
+    rows = run(T / "plans.py", "list", "--root", proj).stdout.splitlines()
+    ok(len(rows) == 2 and rows[0].startswith("締め") and rows[1].startswith("承認待ち"), f"前が「締め」、次が「承認待ち」 {[x.split(chr(0x3000))[0] for x in rows]}")
+    plan = nxt / "PLAN.md"
+    ptext = plan.read_text(encoding="utf-8") if plan.exists() else ""
+    ok(plan.exists() and "{{" not in ptext and f"04_plans/{first}/" in ptext, "PLAN.md ができ、前の計画のフォルダを指す")
+    pg = (nxt / "PROGRESS.md").read_text(encoding="utf-8") if (nxt / "PROGRESS.md").exists() else ""
+    ok("計画づくり（承認待ち" in pg, "新しい計画のフォルダに PROGRESS.md ができ、現在地が承認待ちになる")
+    ok(not (nxt / "PLAYBOOK.md").exists(), "承認の前は、仕様のファイルがない")
+    ok(run(T / "cycle.py", "start").returncode == 1, "承認待ちがあると start は止まる（負例）")
+    ok(run(T / "cycle.py", "close", "--apply").returncode == 1, "承認待ちの計画は close できない（負例）")
+    r = run(T / "status.py", "--root", proj)
+    ok(r.returncode == 0 and r.stdout.splitlines()[0].startswith("仕様：承認待ち（04_plans/") and "PLAN.md" in r.stdout.splitlines()[0],
+       f"status の 1 行目が「承認待ち」 {r.stdout.splitlines()[:1]}")
+
+    print("cycle：承認（plans.py approve。D25）")
+    r = run(T / "plans.py", "approve", "--root", proj)
+    ok(r.returncode == 1 and "未記入" in r.stderr + r.stdout and plan.exists(), "未記入が残る PLAN.md は承認できない（負例）")
+    plan.write_text(re.sub(r"\[要記入[^\]]*\]", "記入済み 1（確認：試し）", ptext), encoding="utf-8")
+    r = run(T / "plans.py", "approve", "--root", proj)
+    spec = nxt / "PLAYBOOK.md"
+    ok(r.returncode == 0 and spec.exists() and not plan.exists(), "approve で PLAN.md が同じフォルダの仕様のファイル（PLAYBOOK.md）になる" + (f"（{r.stderr.strip()[:100]}）" if r.returncode else ""))
+    rows = run(T / "plans.py", "list", "--root", proj).stdout.splitlines()
+    ok(len(rows) == 2 and rows[0].startswith("締め") and rows[1].startswith("進行中"), "承認の後は、次の計画が「進行中」")
+    ok(f"承認済み（{datetime.date.today().isoformat()}）" in spec.read_text(encoding="utf-8"), "承認の状態の表に承認の日が入る")
+    pg2 = (nxt / "PROGRESS.md").read_text(encoding="utf-8")
+    ok("承認待ち" not in pg2 and "進行中（承認済み" in pg2 and "最初のマイルストーンに着手" in pg2, "承認の後、PROGRESS.md の現在地が「進行中」に直る")
+    ok(run(T / "check_spec.py").returncode == 0, "check_spec（引数なし）が、承認された PLAN.md の 6 節の合格条件を読んで合格する")
+    ok(run(T / "plans.py", "approve", "--root", proj).returncode == 1, "承認待ちがないと approve は止まる（負例）")
+
+    print("cycle：評価をやり直さずに締め直す／版の上げ方")
+    r = run(T / "cycle.py", "close", "--apply")
+    ok(r.returncode == 0 and cases.read_text(encoding="utf-8").count("前の版 v0-1-0: 合格") == 3,
        "評価をやり直さずに締め直しても、直下の cases.csv の前の版への参照は消えない")
-
-    print("cycle：次の計画を始める")
-    r = run(T / "cycle.py", "start", "v0-0-3")
-    plan = proj / "PLAN.md"
-    ok(r.returncode == 0 and plan.exists() and "{{" not in plan.read_text(encoding="utf-8")
-       and "04_logs/v0-0-2/" in plan.read_text(encoding="utf-8"), "start で PLAN.md ができ、最後に締めた記録を指す")
-    ok(run(T / "cycle.py", "start", "v0-0-4").returncode == 1, "PLAN.md があると start は止まる（負例）")
+    r = run(T / "cycle.py", "start", "--minor")
+    ok(r.returncode == 0 and pdir(proj).name == first.replace("v0-1-0", "v0-2-0"), f"--minor は中の番号を上げる（{pdir(proj).name}）")
+    sys.path.insert(0, str(TOOLS))
+    import plans as pl
+    ok([pl.next_version("v0-1-9"), pl.next_version("v0-1-9", "minor"), pl.next_version("v0-1-9", "major")] == ["v0-1-10", "v0-2-0", "v1-0-0"],
+       "next_version：末尾・中・上")
+    try:
+        pl.next_version("0.1.0")
+        bad = False
+    except ValueError:
+        bad = True
+    ok(bad, "next_version：形が違う版は止まる（負例）")
 
 
 def t_adopt(tmp):

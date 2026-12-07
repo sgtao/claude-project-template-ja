@@ -159,15 +159,29 @@ def main():
         else:
             report(True, f"進行中か承認待ちの計画: {act[0]['フォルダ']}")
     plan = plans.current_plan_dir(ROOT)
+    cur = plans.current_row(ROOT)
     spec_found = plan is not None and plans.spec_path(plan) is not None
-    active = [n for n in CREATED if spec_found and (plan / n).exists()]
-    report(bool(active), f"仕様のファイル: {', '.join(shown(plan / n) for n in active) or 'まだない（セットアップ前）'}",
-           "python3 _tools/setup.py か /setup-project を実行する")
-    report(len(active) <= 1, "仕様のファイルは 1 つだけ", "使わないほうを消す")
-    for f in sorted({f for n in active for f in CREATED[n]}):
-        path = (plan if f in IN_PLAN else ROOT) / f
-        report(path.exists(), f"{shown(path)}（セットアップで作られる）",
-               f"_templates/_{Path(f).name} を写すか、python3 _tools/setup.py --force でやり直す")
+    # 承認待ちの計画は、仕様のファイルがなく PLAN.md が正本。仕様がないことを NG にしない
+    awaiting = cur is not None and cur["状態"] == "承認待ち" and plan is not None and not spec_found
+    if awaiting:
+        print(f"  --  注意 計画は承認待ち: {plans.PLANS_DIR}/{cur['フォルダ']}/{plans.PLAN_FILE}"
+              "（承認すると仕様のファイルになる。python3 _tools/plans.py approve）")
+        for f in ("PROGRESS.md", "DECISIONS.md"):
+            path = (plan if f in IN_PLAN else ROOT) / f
+            report(path.exists(), f"{shown(path)}（セットアップで作られる）",
+                   f"_templates/_{Path(f).name} を写すか、python3 _tools/setup.py --force でやり直す")
+        active = []
+    else:
+        active = [n for n in CREATED if spec_found and (plan / n).exists()]
+        report(bool(active), f"仕様のファイル: {', '.join(shown(plan / n) for n in active) or 'まだない（セットアップ前）'}",
+               "python3 _tools/setup.py か /setup-project を実行する")
+        report(len(active) <= 1, "仕様のファイルは 1 つだけ", "使わないほうを消す")
+        for f in sorted({f for n in active for f in CREATED[n]}):
+            if f == "KICKOFF.md" and len(good_rows) > 1:
+                continue  # KICKOFF.md は最初の計画だけの文書（次の版の計画のフォルダには作らない）
+            path = (plan if f in IN_PLAN else ROOT) / f
+            report(path.exists(), f"{shown(path)}（セットアップで作られる）",
+                   f"_templates/_{Path(f).name} を写すか、python3 _tools/setup.py --force でやり直す")
     if active:
         spec_args = [str(plan / n) for n in active]
         r = subprocess.run([sys.executable, str(ROOT / "_tools" / "check_spec.py"), *spec_args],

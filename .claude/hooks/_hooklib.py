@@ -34,7 +34,7 @@ def _has_spec(root):
             sys.path.insert(0, tools)
         import plans
         d = plans.current_plan_dir(root)
-        return d is not None and plans.spec_path(d) is not None
+        return d is not None and plans.plan_doc(d) is not None
     except Exception:
         return any((root / n).exists() for n in SPEC_FILES)
 

@@ -9,6 +9,8 @@
                               [--status 進行中] [--summary ""] [--root <フォルダ>]
   python3 _tools/plans.py list [--root <フォルダ>]
   python3 _tools/plans.py current [--root <フォルダ>]
+  python3 _tools/plans.py close [--folder <フォルダ名>] [--root <フォルダ>]     今の計画（進行中）を「締め」にする
+  python3 _tools/plans.py approve [--folder <フォルダ名>] [--root <フォルダ>]   承認待ちの PLAN.md を仕様のファイルにして「進行中」にする
 
   --root は試し用。既定はこのリポジトリ。
 """
@@ -24,6 +26,8 @@ STATUSES = ("進行中", "承認待ち", "締め")
 ACTIVE = ("進行中", "承認待ち")
 KINDS = ("build", "knowledge", "craft")
 SPEC_NAMES = ("SPEC.md", "BRIEF.md", "PLAYBOOK.md")
+KIND_DOC = {"build": "SPEC.md", "knowledge": "BRIEF.md", "craft": "PLAYBOOK.md"}  # 種類ごとの仕様のファイル
+PLAN_FILE = "PLAN.md"  # 承認待ちの計画の本文。承認すると仕様のファイルになる
 README_REL = "04_plans/README.md"
 PLANS_DIR = "04_plans"
 HEADER = ["フォルダ", "種類", "状態", "作成日", "一行の説明"]
@@ -53,6 +57,13 @@ def _table_row(cells):
     return "| " + " | ".join(cells) + " |"
 
 
+def _cells(line):
+    t = line.strip()
+    t = t[1:] if t.startswith("|") else t
+    t = t[:-1] if t.endswith("|") else t
+    return [c.strip() for c in t.split("|")]
+
+
 def _is_sep(cells):
     return all(re.fullmatch(r":?-{3,}:?", c) for c in cells)
 
@@ -79,13 +90,9 @@ def read_rows(root):
         return []
     rows = []
     for line in lines[h + 1:e]:
-        t = line.strip()
-        if not t.startswith("|"):
+        if not line.strip().startswith("|"):
             continue
-        t = t[1:]
-        if t.endswith("|"):
-            t = t[:-1]
-        cells = [c.strip() for c in t.split("|")]
+        cells = _cells(line)
         if cells == HEADER or _is_sep(cells):
             continue
         if len(cells) != 5:
@@ -171,6 +178,120 @@ def new_plan(root, slug, date, version="v0-1-0", kind="build", status="進行中
     return target
 
 
+def current_row(root):
+    """今の計画（進行中か承認待ち）の表の行（辞書）。なければ None。"""
+    for r in read_rows(root):
+        if "_bad" not in r and r["状態"] in ACTIVE:
+            return r
+    return None
+
+
+def plan_doc(plan_dir):
+    """計画のフォルダの正本：仕様のファイル、なければ承認待ちの PLAN.md。なければ None。"""
+    p = spec_path(plan_dir)
+    if p is not None:
+        return p
+    q = Path(plan_dir) / PLAN_FILE
+    return q if q.is_file() else None
+
+
+def latest_row(root):
+    """表の最後の行（辞書）。なければ None。"""
+    rows = [r for r in read_rows(root) if "_bad" not in r]
+    return rows[-1] if rows else None
+
+
+def next_version(version, part="patch"):
+    """v0-1-0 → v0-1-1（patch）、v0-2-0（minor）、v1-0-0（major）。"""
+    m = re.fullmatch(r"v(\d+)-(\d+)-(\d+)", version)
+    if not m:
+        raise ValueError(f"版は v0-1-0 の形で書きます: {version}")
+    x, y, z = map(int, m.groups())
+    if part == "major":
+        x, y, z = x + 1, 0, 0
+    elif part == "minor":
+        y, z = y + 1, 0
+    elif part == "patch":
+        z += 1
+    else:
+        raise ValueError(f"part は patch / minor / major のどれかです: {part}")
+    return f"v{x}-{y}-{z}"
+
+
+def set_status(root, folder, status):
+    """表の folder の行の状態を書き換える。行がなければ ValueError。"""
+    if status not in STATUSES:
+        raise ValueError(f"状態は {' / '.join(STATUSES)} のどれかです: {status}")
+    p = _readme(root)
+    lines = p.read_text(encoding="utf-8").splitlines() if p.is_file() else []
+    h, e = _section_span(lines)
+    if h is not None:
+        for i in range(h + 1, e):
+            if not lines[i].strip().startswith("|"):
+                continue
+            cells = _cells(lines[i])
+            if len(cells) == 5 and cells[0] == folder:
+                cells[2] = status
+                lines[i] = _table_row(cells)
+                p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                return
+    raise ValueError(f"{README_REL} の表に {folder} の行がありません")
+
+
+def close_plan(root, folder=None):
+    """今の計画（進行中）を「締め」にし、締めたフォルダ名を返す。承認待ちは締めない。"""
+    rows = [r for r in read_rows(root) if "_bad" not in r]
+    if folder is None:
+        act = [r for r in rows if r["状態"] == "進行中"]
+        if not act:
+            hint = "（承認待ちの計画は締められません。承認するか、計画を取り下げてください）" if any(r["状態"] == "承認待ち" for r in rows) else ""
+            raise ValueError("進行中の計画がありません" + hint)
+        folder = act[0]["フォルダ"]
+    elif not any(r["フォルダ"] == folder and r["状態"] == "進行中" for r in rows):
+        raise ValueError(f"{folder} は進行中の計画ではありません")
+    set_status(root, folder, "締め")
+    return folder
+
+
+def approve_plan(root, folder=None):
+    """承認待ちの PLAN.md を、同じフォルダの仕様のファイルにして「進行中」にする。仕様のファイルの Path を返す。"""
+    root = Path(root)
+    rows = [r for r in read_rows(root) if "_bad" not in r]
+    pend = [r for r in rows if r["状態"] == "承認待ち" and (folder is None or r["フォルダ"] == folder)]
+    if len(pend) != 1:
+        raise ValueError("承認待ちの計画がありません" if not pend else f"承認待ちの計画が {len(pend)} つあります。--folder で選んでください")
+    row = pend[0]
+    running = [r["フォルダ"] for r in rows if r["状態"] == "進行中"]
+    if running:
+        raise ValueError(f"進行中の計画がすでにあります: {running[0]}（先に plans.py close で締めてください）")
+    d = root / PLANS_DIR / row["フォルダ"]
+    plan = d / PLAN_FILE
+    if not plan.is_file():
+        raise ValueError(f"{PLANS_DIR}/{row['フォルダ']}/{PLAN_FILE} がありません")
+    existing = spec_path(d)
+    if existing is not None:
+        raise ValueError(f"{existing.name} がすでにあります（上書きしません）")
+    target = d / KIND_DOC[row["種類"]]
+    text = plan.read_text(encoding="utf-8")
+    unfilled = re.findall(r"\[要記入[^\]]*\]", text)
+    if unfilled:
+        raise ValueError(f"{PLAN_FILE} に未記入が {len(unfilled)} 箇所あります（例 {unfilled[0]}）。埋めてから承認してください")
+    today = datetime.date.today().isoformat()
+    text = re.sub(r"^(\|\s*この計画\s*\|[^|]*\|\s*)未承認(\s*\|)", rf"\g<1>承認済み（{today}）\g<2>", text, count=1, flags=re.M)
+    target.write_text(text, encoding="utf-8")
+    plan.unlink()
+    set_status(root, row["フォルダ"], "進行中")
+    progress = d / "PROGRESS.md"
+    if progress.is_file():  # 現在地が「承認待ち」のままにならないように直す（cycle.py start が書いた行だけ）
+        version = row["フォルダ"].split("_", 2)[2]
+        t = progress.read_text(encoding="utf-8")
+        t = re.sub(r"^(\s*-\s*)状態[^\n]*承認待ち[^\n]*$", rf"\g<1>状態：{version} 進行中（承認済み。{today}）", t, count=1, flags=re.M)
+        t = re.sub(r"^(\s*-\s*)次の一手：PLAN\.md を埋めて承認を得る[^\n]*$",
+                   rf"\g<1>次の一手：{target.name} の最初のマイルストーンに着手する（/milestone）", t, count=1, flags=re.M)
+        progress.write_text(t, encoding="utf-8")
+    return target
+
+
 def _rel(path, root):
     rel = Path(path).resolve().relative_to(Path(root).resolve())
     return rel.as_posix() if rel.parts else "."
@@ -195,6 +316,10 @@ def main(argv=None):
     _root_arg(pl)
     pc = sub.add_parser("current", help="今の計画のフォルダを表示する（なければ終了コード 1）")
     _root_arg(pc)
+    for name, hp in (("close", "今の計画（進行中）を「締め」にする"), ("approve", "承認待ちの PLAN.md を仕様のファイルにして「進行中」にする")):
+        pp = sub.add_parser(name, help=hp)
+        pp.add_argument("--folder", help="対象のフォルダ名（既定は、進行中／承認待ちの 1 つ）")
+        _root_arg(pp)
     args = ap.parse_args(argv)
     root = Path(args.root)
 
@@ -212,6 +337,16 @@ def main(argv=None):
             print("計画はありません（セットアップ前）")
         for r in rows:
             print(f"{r['状態']}　{r['フォルダ']}　{r['種類']}　{r['作成日']}")
+        return 0
+
+    if args.cmd in ("close", "approve"):
+        try:
+            if args.cmd == "close":
+                print(f"締めました: {PLANS_DIR}/{close_plan(root, args.folder)}")
+            else:
+                print(f"承認しました: {_rel(approve_plan(root, args.folder), root)}（状態は進行中）")
+        except ValueError as e:
+            sys.exit(str(e))
         return 0
 
     d = current_plan_dir(root)

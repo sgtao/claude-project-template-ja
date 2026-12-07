@@ -1,98 +1,49 @@
 #!/usr/bin/env python3
-"""サイクル（版）を締めて、記録を 04_logs/ に移し、次のサイクルの計画を始める。標準ライブラリのみで動く。
+"""サイクル（版）を締めて、次の版の計画を「承認待ち」で始める。標準ライブラリのみで動く。
 
-1 つのプロジェクトで v0.0.1 → v0.0.2 → … と改修を重ねるときに使う。`/next-cycle` スキルから呼ぶ。
+1 つのプロジェクトで v0-1-0 → v0-1-1 → … と改修を重ねるときに使う。`/next-cycle` スキルから呼ぶ。
+計画は 04_plans/<YYMMDD>_<テーマ>_v<X>-<Y>-<Z>/ のサブフォルダに置き、状態は 04_plans/README.md の表で決まる
+（進行中・承認待ち・締め。表を書き換えるのは plans.py）。
 
-  close <名前>  : 今のサイクルの記録を 04_logs/<名前>/ にまとめる。既定は試し（何も変えずに予定だけ出す）。
-                  --apply で実行する。
-                  写す（直下に残す）: 仕様のファイル、PROGRESS.md、DECISIONS.md、05_evals/cases.csv
-                  移す（直下から消える）: PLAN.md、HANDOFF.md（旧い形）、MANUAL-CHECK.md、06_handoff/ のメモ、02_conversations/ の記録、
-                                          05_evals/ の実行記録（cases.csv と README.md を除く）
-                  05_evals/cases.csv は、写しの証拠のパスを移した先に直し、直下のほうは result を「未実行」、
-                  evidence を空に戻す（前の版の結果は note に残す）。次の版で評価をやり直すため
-                  --keep <番号> で、続けて書き足す会話の記録を残す（例 --keep 1121-02）
-                  --merge で、すでにある 04_logs/<名前>/（版の途中で計画を置いていた場合など）に足す。
-                  同じ名前のファイルがあれば止める
-  start <名前>  : _templates/_PLAN.md から、次のサイクルの PLAN.md を作る
-  list          : 締めたサイクルの一覧
+  close          : 今の計画（進行中）を「締め」にする。既定は試し（何も変えずに予定だけ出す）。--apply で実行する。
+                   05_evals/cases.csv があれば、その写しを今の計画のフォルダに cases-result.csv として残し、
+                   直下の cases.csv の result を「未実行」、evidence を空に戻す（前の版の結果は note に残す。次の版で評価をやり直すため）。
+                   会話（02_conversations/）・引き継ぎ（06_handoff/）・評価の実行記録は移さない。
+  start          : 次の版のフォルダを「承認待ち」で作り、PLAN.md（_templates/_PLAN.md から）と PROGRESS.md
+                   （前の計画のものを写して、現在地を承認待ちに直したもの）を置く。
+                   版の既定は、前の版の末尾を 1 つ上げる（v0-1-0 → v0-1-1）。--minor で中、--major で上、--version で指定。
+                   テーマの既定は前の計画と同じ（--slug で変える）。
+                   承認は `python3 _tools/plans.py approve`（PLAN.md が仕様のファイルになり、「進行中」になる）。
+  list           : 計画の一覧（plans.py list と同じ）
 
 使い方:
-  python3 _tools/cycle.py close v0-0-1             # 試し
-  python3 _tools/cycle.py close v0-0-1 --apply     # 実行
-  python3 _tools/cycle.py start v0-0-2
+  python3 _tools/cycle.py close                    # 試し
+  python3 _tools/cycle.py close --apply            # 実行
+  python3 _tools/cycle.py start [--minor|--major|--version v0-2-0] [--slug <テーマ>] [--summary "<一行の説明>"]
+  python3 _tools/plans.py approve                  # 承認の後
 """
 import argparse
 import csv
 import datetime
 import re
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import plans  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
-LOGS = ROOT / "04_logs"
-SPEC_DOCS = ("SPEC.md", "BRIEF.md", "PLAYBOOK.md")
-COPY = (*SPEC_DOCS, "PROGRESS.md", "DECISIONS.md", "LEDGER.csv")
-MOVE = ("PLAN.md", "HANDOFF.md", "MANUAL-CHECK.md")
-NAME_RE = re.compile(r"^[a-z0-9]+([.\-][a-z0-9]+)*$")
-CONV_RE = re.compile(r"^(\d{4}-\d{2})_.+\.md$")
-
-
-def snap_name(name, cycle):
-    p = Path(name)
-    return f"{p.stem}.{cycle}{p.suffix}"
-
-
-def head_commit():
-    try:
-        r = subprocess.run(["git", "-C", str(ROOT), "log", "-1", "--format=%h %s"],
-                           capture_output=True, text=True)
-        return r.stdout.strip() or "（コミットなし）"
-    except OSError:
-        return "（git なし）"
-
-
-def plan_close(cycle, keep):
-    dest = LOGS / cycle
-    acts = []  # (動作, 元, 先)
-    for n in COPY:
-        if (ROOT / n).is_file():
-            acts.append(("写す", ROOT / n, dest / snap_name(n, cycle)))
-    for n in MOVE:
-        if (ROOT / n).is_file():
-            acts.append(("移す", ROOT / n, dest / n))
-    conv = ROOT / "02_conversations"
-    for p in sorted(conv.glob("*.md")) if conv.is_dir() else []:
-        m = CONV_RE.match(p.name)
-        if m and m.group(1) not in keep:
-            acts.append(("移す", p, dest / "conversations" / p.name))
-    ho = ROOT / "06_handoff"
-    for p in sorted(ho.glob("*.md")) if ho.is_dir() else []:
-        if p.name != "README.md":
-            acts.append(("移す", p, dest / "handoff" / p.name))
-    ev = ROOT / "05_evals"
-    for p in sorted(ev.iterdir()) if ev.is_dir() else []:
-        if p.name in ("README.md", ".DS_Store", ".gitkeep"):
-            continue
-        if p.name == "cases.csv":
-            acts.append(("写す", p, dest / "evals" / "cases.csv"))
-        else:
-            acts.append(("移す", p, dest / "evals" / p.name))
-    return dest, acts
 
 
 def roll_cases(root_csv, snap_csv, cycle):
-    """締めた後の評価ケース：写しは証拠のパスを移した先に直し、直下は次の版のために未実行に戻す。"""
+    """締めた後の評価ケース：写し（snap_csv）は締めた時点のまま残し、直下（root_csv）は次の版のために未実行に戻す。"""
+    shutil.copy2(root_csv, snap_csv)
     with root_csv.open(encoding="utf-8", newline="") as f:
         rd = csv.DictReader(f)
         cols, rows = rd.fieldnames or [], list(rd)
     if not {"result", "evidence"} <= set(cols):
         return 0
-    moved = f"04_logs/{cycle}/evals/"
-    fix = lambda ev: ";".join(moved + s.strip()[len("05_evals/"):] if s.strip().startswith("05_evals/") else s.strip()
-                              for s in ev.replace("；", ";").split(";")) if ev else ev
-    snap = [{**r, "evidence": fix(r.get("evidence") or "")} for r in rows]
     if "note" not in cols:
         cols = [*cols, "note"]
     nxt = []
@@ -103,112 +54,121 @@ def roll_cases(root_csv, snap_csv, cycle):
             continue
         prev = f"前の版 {cycle}: {r.get('result') or '未記入'}"
         if (r.get("evidence") or "").strip():
-            prev += f"（証拠は 04_logs/{cycle}/evals/ の写しを参照）"
+            prev += "（証拠は cases-result.csv の写しを参照）"
         nxt.append({**r, "result": "未実行", "evidence": "", "note": prev + (f" ｜ {old}" if old else "")})
-    for path, data in ((snap_csv, snap), (root_csv, nxt)):
-        with path.open("w", encoding="utf-8", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
-            w.writeheader()
-            w.writerows(data)
+    with root_csv.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(nxt)
     return len(rows)
 
 
-def readme(cycle, acts, keep):
-    rel = lambda p: p.relative_to(ROOT).as_posix()
-    rows = "\n".join(f"| `{rel(d)}` | {a} | `{rel(s)}` |" for a, s, d in acts)
-    kept = f"\n続けて書き足すため、直下に残した会話の記録：{', '.join(keep)}\n" if keep else ""
-    return f"""# 04_logs/{cycle}/ — サイクル {cycle} の記録
-
-締めた日：{datetime.date.today().isoformat()}　締めた時点のコミット：{head_commit()}
-
-このフォルダは**読み取り専用の記録**として扱い、書き換えない。直すことがあれば、今のサイクルの記録に書く。
-次のサイクルの計画（`PLAN.md`）の材料にする。
-
-| ここにあるもの | 動作 | 元の場所 |
-|---|---|---|
-{rows}
-{kept}
-## 調べ方
-- 会話：`python3 _tools/conv.py toc`・`find`・`show` は、このフォルダの `conversations/` も見る
-- 仕様・進み具合・台帳の写しは、締めた時点で固定。今の正本は直下のファイル
-"""
+def split_folder(folder):
+    """'261206_shooting-game_v0-1-0' → ('261206', 'shooting-game', 'v0-1-0')。"""
+    date, slug, version = folder.split("_", 2)
+    return date, slug, version
 
 
 def cmd_close(a):
-    if not NAME_RE.match(a.name):
-        sys.exit("名前は英小文字・数字と . - で書いてください。例: v0-0-1、v1.2、2026q1")
-    dest, acts = plan_close(a.name, set(a.keep or []))
-    if dest.exists() and not a.merge:
-        sys.exit(f"04_logs/{a.name}/ はすでにあります。別の名前にするか、そこに足すなら --merge を付けてください。")
-    clash = [d.relative_to(ROOT).as_posix() for _, _, d in acts if d.exists()]
-    if clash:
-        sys.exit("同じ名前のファイルが 04_logs にすでにあります: " + ", ".join(clash))
-    if not acts:
-        sys.exit("移すものも写すものもありません。")
-    print(f"サイクル {a.name} を締めます（{'実行' if a.apply else '試し。何も変えていません'}）")
-    for act, s, d in acts:
-        print(f"  {act}  {s.relative_to(ROOT)}  →  {d.relative_to(ROOT)}")
-    if any(s.name == "cases.csv" for _, s, _ in acts):
-        print("  戻す  05_evals/cases.csv（result を「未実行」、evidence を空に。前の版の結果は note に残す）")
-    if not a.apply:
-        print("\n実行するには --apply を付けてください。移すファイルは直下から消えます（git には残ります）。")
-        return
-    dest.mkdir(parents=True, exist_ok=True)
-    for act, s, d in acts:
-        d.parent.mkdir(parents=True, exist_ok=True)
-        if act == "写す":
-            shutil.copy2(s, d)
-        else:
-            shutil.move(str(s), str(d))
+    cur = plans.current_row(ROOT)
+    if cur is None:
+        sys.exit("今の計画がありません（セットアップ前、または計画がすべて締め）。")
+    if cur["状態"] != "進行中":
+        sys.exit(f"{cur['フォルダ']} は承認待ちです。締められるのは進行中の計画だけです（承認するなら plans.py approve）。")
+    folder = cur["フォルダ"]
+    pdir = ROOT / plans.PLANS_DIR / folder
+    if not pdir.is_dir():
+        sys.exit(f"{plans.PLANS_DIR}/{folder}/ がありません。")
+    version = split_folder(folder)[2]
     cases = ROOT / "05_evals" / "cases.csv"
-    n = roll_cases(cases, dest / "evals" / "cases.csv", a.name) if cases.is_file() and (dest / "evals" / "cases.csv").is_file() else 0
+    snap = pdir / "cases-result.csv"
+    if cases.is_file() and snap.exists():
+        sys.exit(f"{snap.relative_to(ROOT).as_posix()} はすでにあります。")
+    print(f"計画 {folder} を締めます（{'実行' if a.apply else '試し。何も変えていません'}）")
+    if cases.is_file():
+        print(f"  写す  05_evals/cases.csv  →  {snap.relative_to(ROOT).as_posix()}")
+        print("  戻す  05_evals/cases.csv（result を「未実行」、evidence を空に。前の版の結果は note に残す）")
+    print(f"  締める  {plans.README_REL} の {folder} の状態を「締め」に")
+    print("  移さない  02_conversations/・06_handoff/・05_evals/ の実行記録（そのまま直下に残る）")
+    if not a.apply:
+        print("\n実行するには --apply を付けてください。")
+        return
+    n = roll_cases(cases, snap, version) if cases.is_file() else 0
     if n:
-        print(f"05_evals/cases.csv の {n} 件を「未実行」に戻しました（前の版の結果は note と 04_logs/{a.name}/evals/ にあります）")
-    rd = dest / ("README_cycle.md" if (dest / "README.md").exists() else "README.md")
-    rd.write_text(readme(a.name, acts, a.keep or []), encoding="utf-8")
-    print(f"\n締めました: 04_logs/{a.name}/（{rd.name} に一覧）")
-    print(f"次の一手: python3 _tools/cycle.py start <次の名前> で PLAN.md を作る")
+        print(f"05_evals/cases.csv の {n} 件を「未実行」に戻しました（前の版の結果は note と cases-result.csv にあります）")
+    plans.close_plan(ROOT, folder)
+    print(f"\n締めました: {plans.PLANS_DIR}/{folder}/")
+    print("次の一手: python3 _tools/cycle.py start で、次の版の計画（承認待ち）を作る")
+
+
+def progress_for_next(prev_text, version, today):
+    """前の PROGRESS.md を写し、現在地の「状態」「次の一手」の行を、承認待ちの計画づくりに直す。"""
+    text = re.sub(r"^(\s*-\s*)状態.*$", rf"\g<1>状態：{version} の計画づくり（承認待ち。{today}）", prev_text, count=1, flags=re.M)
+    text = re.sub(r"^(\s*-\s*)次の一手.*$", r"\g<1>次の一手：PLAN.md を埋めて承認を得る（承認すると PLAN.md が仕様のファイルになる）",
+                  text, count=1, flags=re.M)
+    return text
 
 
 def cmd_start(a):
-    if not NAME_RE.match(a.name):
-        sys.exit("名前は英小文字・数字と . - で書いてください。例: v0-0-2")
-    plan = ROOT / "PLAN.md"
-    if plan.exists():
-        sys.exit("PLAN.md がすでにあります。前のサイクルを締めてから（cycle.py close）始めてください。")
+    if plans.current_row(ROOT) is not None:
+        sys.exit("進行中か承認待ちの計画がすでにあります。前の計画を締めてから（cycle.py close --apply）始めてください。")
+    prev = plans.latest_row(ROOT)
+    if prev is None:
+        sys.exit("前の計画がありません（セットアップ前）。python3 _tools/setup.py か /setup-project を実行してください。")
     tpl = ROOT / "_templates" / "_PLAN.md"
     if not tpl.exists():
         sys.exit("ひな形がありません: _templates/_PLAN.md")
-    prev = sorted((p for p in LOGS.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime) if LOGS.is_dir() else []
-    doc = next((n for n in SPEC_DOCS if (ROOT / n).exists()), "SPEC.md")
-    vals = {"CYCLE": a.name, "DATE": datetime.date.today().isoformat(), "DOC": doc,
-            "PREV": f"04_logs/{prev[-1].name}/" if prev else "（前のサイクルなし）"}
+    _, prev_slug, prev_version = split_folder(prev["フォルダ"])
+    try:
+        version = a.version or plans.next_version(prev_version, "major" if a.major else "minor" if a.minor else "patch")
+    except ValueError as e:
+        sys.exit(str(e))
+    slug = a.slug or prev_slug
+    date = a.date or datetime.date.today().strftime("%y%m%d")
+    kind = prev["種類"]
+    summary = a.summary or f"{version} の計画（承認待ち）"
+    try:
+        pdir = plans.new_plan(ROOT, slug, date, version, kind, "承認待ち", summary)
+    except ValueError as e:
+        sys.exit(str(e))
+    today = datetime.date.today().isoformat()
+    vals = {"CYCLE": version, "DATE": today, "DOC": plans.KIND_DOC[kind], "PREV": f"{plans.PLANS_DIR}/{prev['フォルダ']}/"}
     text = re.sub(r"\{\{([A-Z_]+)\}\}", lambda m: vals.get(m.group(1), f"[要記入: {m.group(1)}]"),
                   tpl.read_text(encoding="utf-8"))
-    plan.write_text(text, encoding="utf-8")
-    print(f"作成しました: PLAN.md（サイクル {a.name}、前のサイクルの記録: {vals['PREV']}）")
+    (pdir / plans.PLAN_FILE).write_text(text, encoding="utf-8")
+    prev_progress = ROOT / plans.PLANS_DIR / prev["フォルダ"] / "PROGRESS.md"
+    if prev_progress.is_file():
+        (pdir / "PROGRESS.md").write_text(progress_for_next(prev_progress.read_text(encoding="utf-8"), version, today), encoding="utf-8")
+    print(f"作成しました: {pdir.relative_to(ROOT).as_posix()}/（{plans.PLAN_FILE}"
+          + ("・PROGRESS.md" if prev_progress.is_file() else "") + f"。サイクル {version}、状態は承認待ち、前の計画: {vals['PREV']}）")
+    print("次の一手: PLAN.md を埋め、要点を示して承認を得る。承認は python3 _tools/plans.py approve")
 
 
 def cmd_list(a):
-    if not LOGS.is_dir() or not any(LOGS.iterdir()):
-        print("締めたサイクルはありません。")
-        return
-    for p in sorted(LOGS.iterdir(), key=lambda p: p.stat().st_mtime):
-        if p.is_dir():
-            n = len(list((p / "conversations").glob("*.md"))) if (p / "conversations").is_dir() else 0
-            print(f"{p.name}  会話 {n} 件")
+    rows = [r for r in plans.read_rows(ROOT) if "_bad" not in r]
+    if not rows:
+        print("計画はありません（セットアップ前）")
+    for r in rows:
+        print(f"{r['状態']}　{r['フォルダ']}　{r['種類']}　{r['作成日']}")
 
 
 def main():
-    ap = argparse.ArgumentParser(description="サイクルを締めて、次を始める")
+    ap = argparse.ArgumentParser(description="サイクルを締めて、次の版の計画を承認待ちで始める")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("close", help="今のサイクルの記録を 04_logs/ にまとめる")
-    s.add_argument("name"); s.add_argument("--apply", action="store_true")
-    s.add_argument("--keep", action="append", help="直下に残す会話の番号（例 1121-02）")
-    s.add_argument("--merge", action="store_true", help="すでにある 04_logs/<名前>/ に足す")
+    s = sub.add_parser("close", help="今の計画（進行中）を締める（既定は試し）")
+    s.add_argument("--apply", action="store_true")
     s.set_defaults(f=cmd_close)
-    s = sub.add_parser("start", help="次のサイクルの PLAN.md を作る"); s.add_argument("name"); s.set_defaults(f=cmd_start)
-    s = sub.add_parser("list", help="締めたサイクルの一覧"); s.set_defaults(f=cmd_list)
+    s = sub.add_parser("start", help="次の版の計画を承認待ちで作る")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--version", help="版を指定する（例 v0-2-0）")
+    g.add_argument("--minor", action="store_true", help="中の番号を上げる")
+    g.add_argument("--major", action="store_true", help="上の番号を上げる")
+    s.add_argument("--slug", help="テーマ（既定は前の計画と同じ）")
+    s.add_argument("--date", help="YYMMDD（既定は今日）")
+    s.add_argument("--summary", help="一行の説明")
+    s.set_defaults(f=cmd_start)
+    s = sub.add_parser("list", help="計画の一覧")
+    s.set_defaults(f=cmd_list)
     a = ap.parse_args()
     a.f(a)
 
