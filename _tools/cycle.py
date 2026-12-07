@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """サイクル（版）を締めて、次の版の計画を「承認待ち」で始める。標準ライブラリのみで動く。
 
-1 つのプロジェクトで v0-1-0 → v0-1-1 → … と改修を重ねるときに使う。`/next-cycle` スキルから呼ぶ。
+1 つのプロジェクトで v0-1-0 → v0-1-1 → … と改修を重ねるときに使う。`/cpt-next-cycle` スキルから呼ぶ。
 計画は 04_plans/<YYMMDD>_<テーマ>_v<X>-<Y>-<Z>/ のサブフォルダに置き、状態は 04_plans/README.md の表で決まる
 （進行中・承認待ち・締め。表を書き換えるのは plans.py）。
 
@@ -114,7 +114,7 @@ def cmd_start(a):
         sys.exit("進行中か承認待ちの計画がすでにあります。前の計画を締めてから（cycle.py close --apply）始めてください。")
     prev = plans.latest_row(ROOT)
     if prev is None:
-        sys.exit("前の計画がありません（セットアップ前）。python3 _tools/setup.py か /setup-project を実行してください。")
+        sys.exit("前の計画がありません（セットアップ前）。python3 _tools/setup.py か /cpt-setup-project を実行してください。")
     tpl = ROOT / "_templates" / "_PLAN.md"
     if not tpl.exists():
         sys.exit("ひな形がありません: _templates/_PLAN.md")

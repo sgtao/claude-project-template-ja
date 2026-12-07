@@ -1,9 +1,9 @@
 ---
-name: setup-project
+name: cpt-setup-project
 description: テンプレートから始めたリポジトリの初期セットアップを、ヒアリング形式で行う。新規・後付け・移行・複製して改造の 4 つの始め方と、制作・知的作業・専門作業の 3 つの対象に対応する。「セットアップして」「プロジェクトを始めたい」「初期設定」「既存のプロジェクトに入れたい」「移行したい」「複製して改造したい」と言われたとき、または SPEC.md・BRIEF.md・PLAYBOOK.md がどれもない（セットアップ前）ときに使う。
 ---
 
-# setup-project：ヒアリング形式の初期セットアップ
+# cpt-setup-project：ヒアリング形式の初期セットアップ
 
 答えを集めて `_tools/setup.py` に渡し、`_templates/` のひな形から、計画のフォルダ（`04_plans/<日付>_<テーマ>_v0-1-0/`）に
 `SPEC.md`（制作）・`BRIEF.md`（知的作業）・`PLAYBOOK.md`（専門作業）のどれか、最初のプロンプト `KICKOFF.md`、

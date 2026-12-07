@@ -1,7 +1,7 @@
 # 使い方の型：対象 3 つ × 始め方 4 つ
 
 このテンプレートは、**何を作るか（対象）** と **どこから始めるか（始め方）** の 2 つで形を決める。
-どちらもセットアップ（`/setup-project` か `python3 _tools/setup.py`）の質問で選ぶ。
+どちらもセットアップ（`/cpt-setup-project` か `python3 _tools/setup.py`）の質問で選ぶ。
 
 ## 対象
 
@@ -35,7 +35,7 @@
 ```bash
 cp -r claude-project-template-ja my-project && cd my-project
 git init && git add -A && git commit -m "init from template"
-python3 _tools/setup.py        # または Claude Code で /setup-project
+python3 _tools/setup.py        # または Claude Code で /cpt-setup-project
 ```
 
 - 移行：移行元が別のリポジトリなら、`01_docs/` に置く（読むだけ）か、`TARGET_DIR` に移行先の作業場所を書く
@@ -54,7 +54,7 @@ python3 claude-project-template-ja/_tools/adopt.py --target ../my-app --apply --
 cd ../my-app && python3 _tools/doctor.py
 ```
 
-その後、`../my-app` で Claude Code を開き、`/setup-project` で始め方に「後付け」を選ぶ。
+その後、`../my-app` で Claude Code を開き、`/cpt-setup-project` で始め方に「後付け」を選ぶ。
 `../my-app` に、もとから `SPEC.md`・`PROGRESS.md`・`DECISIONS.md` などがあると、セットアップは止まる。
 `--force` で作り直すと、上書きする前のファイルを、今の計画のフォルダの `pre-setup-<日付>/` に写すので、その中身を新しい仕様の
 「今の状態（後付け）」に移す。
@@ -96,13 +96,13 @@ my-project/                 ← 作業台（仕様、記録、評価。このテ
 1 つのプロジェクトで改修を重ねるときは、版ごとに記録を締める。
 
 ```
-/setup-project → KICKOFF → /milestone … → /verify → （公開）
-   → /next-cycle（今の計画を締めて、次の版の PLAN.md を作る）→ 承認 → /milestone … → /verify → …
-セッションの区切りごとに /handoff、マイルストーン 3 つごとか版の区切りで /retro
+/cpt-setup-project → KICKOFF → /cpt-milestone … → /cpt-verify → （公開）
+   → /cpt-next-cycle（今の計画を締めて、次の版の PLAN.md を作る）→ 承認 → /cpt-milestone … → /cpt-verify → …
+セッションの区切りごとに /cpt-handoff、マイルストーン 3 つごとか版の区切りで /cpt-retro
 ```
 
 | 道具 | 役割 |
 |---|---|
-| `/handoff` | `06_handoff/` に引き継ぎメモを作り、次のセッションの最初のメッセージを示す |
-| `/next-cycle` | `cycle.py close` で今の計画を締め、`cycle.py start` で次の版の `PLAN.md` を承認待ちで作る。承認は `plans.py approve` |
+| `/cpt-handoff` | `06_handoff/` に引き継ぎメモを作り、次のセッションの最初のメッセージを示す |
+| `/cpt-next-cycle` | `cycle.py close` で今の計画を締め、`cycle.py start` で次の版の `PLAN.md` を承認待ちで作る。承認は `plans.py approve` |
 | `conv.py toc・find・show` | `02_conversations/` と、締めた計画のフォルダの `conversations/` を調べる |

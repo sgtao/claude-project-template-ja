@@ -1,9 +1,9 @@
 ---
-name: verify
+name: cpt-verify
 description: 成果物を、機械検査・実物の通し・独立した審査・仕込み検査の 4 段で確かめる。「検証して」「検査して」「レビューして」「完成か確かめて」と言われたとき、または最終の出力の前に使う。
 ---
 
-# verify：4 段で確かめる
+# cpt-verify：4 段で確かめる
 
 ## 1. 機械検査
 - 仕様の点検：`python3 _tools/check_spec.py`

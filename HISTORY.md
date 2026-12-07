@@ -69,9 +69,9 @@ python3 _tools/conv.py add --q-title "質問の短い題名" --q-file .work/q.tx
 
 承認や判断を求めた、または答えをもらったら、`PROGRESS.md` の「待ち」を同じタイミングで直す。
 
-### まとめて見直す：`/retro`
-マイルストーンを 3 つ終えたとき、または同じ種類の指摘が 2 回出たときに、`/retro` を提案する。
-`/retro` は、`DECISIONS.md` と会話の記録から繰り返しを探し、次のどれかの修正案を出す。
+### まとめて見直す：`/cpt-retro`
+マイルストーンを 3 つ終えたとき、または同じ種類の指摘が 2 回出たときに、`/cpt-retro` を提案する。
+`/cpt-retro` は、`DECISIONS.md` と会話の記録から繰り返しを探し、次のどれかの修正案を出す。
 - `CLAUDE.md` のルールの追加・削除
 - `SPEC.md`／`BRIEF.md`／`PLAYBOOK.md` の合格条件の追加
 - `_tools/` の検査の追加

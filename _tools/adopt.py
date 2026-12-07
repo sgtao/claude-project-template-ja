@@ -13,7 +13,7 @@
                   末尾に足す。build/ などの汎用の行は、表示だけする
   名前の衝突    : _tools/ などが、テンプレートのものでない中身で既にあるときは、何も変えずに止める
   README.md     : 触らない
-  --update      : 古い版のテンプレートで始めたプロジェクトを新しくする。テンプレートが持つもの（_tools/、_templates/、
+  --update      : 古い版のテンプレートで始めたプロジェクトを新しくする（改名前のスキルがあれば、改名の対応表を出す）。テンプレートが持つもの（_tools/、_templates/、
                   _examples/hearing/ の中のファイル）は同じ名前のファイルを上書きし、足りないスキル・エージェント・
                   フォルダを足す。ファイルは消さない。同じ名前のスキル・エージェント・フックで中身が違うものは、表示だけする。
                   上書きするファイルのうち、プロジェクトで直した可能性があるもの（テンプレートのどの版とも違う）には印を付け、
@@ -23,7 +23,7 @@
   python3 _tools/adopt.py --target ../my-app            # 試し
   python3 _tools/adopt.py --target ../my-app --apply --link
   python3 _tools/adopt.py --target ../old-project --update          # 古い版のテンプレートを新しくする（試し）
-その後、対象のフォルダで Claude Code を開き、/setup-project で始め方に「後付け」を選ぶ。
+その後、対象のフォルダで Claude Code を開き、/cpt-setup-project で始め方に「後付け」を選ぶ。
 """
 import argparse
 import datetime
@@ -41,6 +41,8 @@ TREES = ["_tools", "_templates", "_examples/hearing"]
 FILES = ["HISTORY.md", "02_conversations/README.md", "05_evals/README.md", "04_plans/README.md", "00_references/README.md", "01_docs/README.md", "03_outputs/README.md",
          "06_handoff/README.md", ".claude/publish-allow.txt"]
 MARK = "# --- claude-project-template-ja ---"
+# 改名前のスキル名（cpt- を付ける前）。--update で見つけたら対応表を出す。旧いフォルダは消さず、別名も作らない  # cpt-legacy
+OLD_SKILLS = ("setup-project", "milestone", "go", "verify", "handoff", "next-cycle", "retro")  # cpt-legacy
 # 既存のフォルダ・ファイルがテンプレートのものかを見分ける目印（ないときは名前がぶつかっているとみなして止める）
 OWN = {"_tools": "_tools/setup.py", "_templates": "_templates/_SPEC.md",
        "_examples/hearing": "_examples/hearing/questions.json", "HISTORY.md": None}
@@ -136,6 +138,11 @@ def plan(target, link, update=False):
                 notes.append(f".claude/{kind}/{src.name} は新しい版と中身が違う（プロジェクトで直した可能性があるため上書きしない。"
                              f"テンプレートの同じ場所と diff -r で見比べて、手で取り込む）")
             acts.append(("既存のまま" if dst.exists() else "置く", src, dst, f"{kind} の同名あり" if dst.exists() else ""))
+    olds = [n for n in OLD_SKILLS if (target / ".claude" / "skills" / n / "SKILL.md").is_file()] if update else []
+    if olds:
+        notes.append("スキルの名前が変わりました（旧い → 新しい）。新しい版は cpt- の名前で足します。旧いフォルダは消しません"
+                     "（直した内容を新しいほうに取り込んだら、承認を得て消してください。残すと両方が呼べる状態になります）")
+        notes.extend(f"  /{n}  →  /cpt-{n}（.claude/skills/{n}/ → .claude/skills/cpt-{n}/）" for n in olds)
     for old, new in (("04_evals", "05_evals"), ("05_logs", "04_logs"), ("01_sources", "01_docs")):  # cpt-legacy 旧い版のテンプレートのフォルダ名
         if (target / old).is_dir() and not (target / new).exists():
             notes.append(f"{old}/ は旧い版のフォルダ名。この版では {new}/。中身を引き継ぐなら、先に git mv {old} {new} を実行してから"
@@ -253,7 +260,7 @@ def main():
         print("\n新しくしました。次の一手: 対象のフォルダで python3 _tools/doctor.py を実行し、「注意」に出たスキル・CLAUDE.md・"
               "HISTORY.md を、テンプレートと見比べて手で取り込む（セットアップのやり直しは要らない）")
     else:
-        print("\n入れました。次の一手: 対象のフォルダで Claude Code を開き、/setup-project で始め方に「後付け」を選ぶ")
+        print("\n入れました。次の一手: 対象のフォルダで Claude Code を開き、/cpt-setup-project で始め方に「後付け」を選ぶ")
 
 
 if __name__ == "__main__":

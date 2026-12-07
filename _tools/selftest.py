@@ -455,10 +455,10 @@ def t_cycle(tmp):
 
 def t_adopt(tmp):
     tgt = tmp / "existing"
-    (tgt / ".claude" / "skills" / "verify").mkdir(parents=True)
+    (tgt / ".claude" / "skills" / "cpt-verify").mkdir(parents=True)
     keep = {"CLAUDE.md": "# 既存のルール\n- テストは pytest\n", "README.md": "# 既存の README\n",
             ".claude/settings.json": json.dumps({"permissions": {"allow": ["Bash(pytest*)"]}}),
-            ".claude/skills/verify/SKILL.md": "---\nname: verify\ndescription: 既存の同名スキル\n---\n",
+            ".claude/skills/cpt-verify/SKILL.md": "---\nname: cpt-verify\ndescription: 既存の同名スキル\n---\n",
             ".gitignore": "node_modules/\n", ".claude/hooks/config.json": '{"record_check": "off"}'}
     for f, body in keep.items():
         (tgt / f).parent.mkdir(parents=True, exist_ok=True)
@@ -473,7 +473,7 @@ def t_adopt(tmp):
     print("adopt：--apply --link")
     r = run(TOOLS / "adopt.py", "--target", tgt, "--apply", "--link")
     ok(r.returncode == 0, "adopt.py --apply が通る" + (f"（{r.stderr.strip()[:120]}）" if r.returncode else ""))
-    for f in ("README.md", ".claude/settings.json", ".claude/skills/verify/SKILL.md", ".claude/hooks/config.json"):
+    for f in ("README.md", ".claude/settings.json", ".claude/skills/cpt-verify/SKILL.md", ".claude/hooks/config.json"):
         ok((tgt / f).read_text(encoding="utf-8") == snap[f], f"既存の {f} を上書きしない")
     claude = (tgt / "CLAUDE.md").read_text(encoding="utf-8")
     ok(claude.startswith(snap["CLAUDE.md"]) and "@CLAUDE.template.md" in claude, "既存の CLAUDE.md は残し、取り込みの 1 行だけ足す")
@@ -481,7 +481,7 @@ def t_adopt(tmp):
     ok(gi.startswith("node_modules/") and gi.count("node_modules/") == 1 and ".env" in gi, ".gitignore は足りない行だけ足す")
     ok("build/" not in gi and "*.mp4" not in gi and "build/" in r.stdout, ".gitignore に汎用の行（build/ など）は足さず、表示だけする")
     for f in ("CLAUDE.template.md", "HISTORY.md", "_tools/setup.py", "_templates/_PLAYBOOK.md",
-              ".claude/skills/milestone/SKILL.md", ".claude/agents/reviewer.md", ".claude/settings.template.json",
+              ".claude/skills/cpt-milestone/SKILL.md", ".claude/agents/reviewer.md", ".claude/settings.template.json",
               "04_plans/README.md", "_examples/hearing/questions.json",
               "00_references/README.md", "01_docs/README.md", "03_outputs/README.md"):
         ok((tgt / f).exists(), f"{f} を置く")
@@ -489,7 +489,7 @@ def t_adopt(tmp):
     ok(not (tgt / "04_logs").exists(), "04_logs/ は置かない（この版では使わない）")  # cpt-legacy
     ok("足りないもの" in r.stdout, "既存の settings.json に足りない権限を表示する")
     for f in (".claude/hooks/session_start.py", ".claude/hooks/record_prompt.py", ".claude/hooks/check_record.py",
-              ".claude/hooks/_hooklib.py", ".claude/publish-allow.txt", ".claude/skills/go/SKILL.md"):
+              ".claude/hooks/_hooklib.py", ".claude/publish-allow.txt", ".claude/skills/cpt-go/SKILL.md"):
         ok((tgt / f).exists(), f"{f} を置く")
     ok(not list((tgt / ".claude" / "hooks").rglob("*.pyc")), "フックの __pycache__ は写さない")
     ok(".work/" in gi.splitlines() and not any(".pending" in l or "_to_delete" in l for l in gi.splitlines()), ".gitignore に .work/ を足す（控えも写しも .work/ の下）")
@@ -558,8 +558,11 @@ def t_adopt(tmp):
     (old / "_tools" / "setup.py").write_text("# 古い版\n", encoding="utf-8")
     (old / "_tools" / "my_check.py").write_text("# プロジェクトで足した検査\n", encoding="utf-8")
     (old / "CLAUDE.md").write_text("# 古い版のルール\n", encoding="utf-8")
-    (old / ".claude" / "skills" / "verify").mkdir(parents=True)
-    (old / ".claude" / "skills" / "verify" / "SKILL.md").write_text("---\nname: verify\ndescription: 直した版\n---\n", encoding="utf-8")
+    (old / ".claude" / "skills" / "cpt-verify").mkdir(parents=True, exist_ok=True)
+    (old / ".claude" / "skills" / "cpt-verify" / "SKILL.md").write_text("---\nname: cpt-verify\ndescription: 直した版\n---\n", encoding="utf-8")
+    old_name = OLD_SKILLS[1]  # 旧い版のスキル（改名前の名前のフォルダ）
+    (old / ".claude" / "skills" / old_name).mkdir(parents=True)
+    (old / ".claude" / "skills" / old_name / "SKILL.md").write_text("---\nname: x\ndescription: 旧い版\n---\n", encoding="utf-8")
     shutil.rmtree(old / "05_evals")  # 旧い版の形：番号が違う名前のフォルダだけがある
     shutil.rmtree(old / "04_logs", ignore_errors=True)  # cpt-legacy
     (old / "04_evals").mkdir()
@@ -571,6 +574,9 @@ def t_adopt(tmp):
     ok(not any("check_cases.py" in l for l in marked), "--update：足りないファイルを足すだけのものに印は付けない")
     ok(not any("check_spec.py" in l for l in marked), "--update：改行の違いだけのファイルに印は付けない")
     ok(not (old / ".work" / "backup").exists(), "試しでは写しを作らない")
+    table = [l for l in r0.stdout.splitlines() if "→" in l and "cpt-" + old_name in l]
+    ok(bool(table) and "/" + old_name in table[0], f"旧い名前のスキルがあると、改名の対応表を出す {table[:1]}")
+    ok(not any("cpt-" + OLD_SKILLS[6] in l and "→" in l for l in r0.stdout.splitlines()), "ない旧い名前は対応表に出さない")
     ok("git mv 04_evals 05_evals" in r0.stdout and "git mv 05_logs 04_logs" in r0.stdout, "旧い版のフォルダ名（04_evals・05_logs）があると、引き継ぎ方を案内する")  # cpt-legacy
     (old / "04_evals").rmdir()
     (old / "05_logs").rmdir()
@@ -584,8 +590,10 @@ def t_adopt(tmp):
     bk = sorted((old / ".work" / "backup").glob("adopt-backup-*/_tools/setup.py"))
     ok(bool(bk) and bk[0].read_text(encoding="utf-8") == "# 古い版\n", "--update --apply：上書き前の写しを .work/backup/adopt-backup-*/ に残す")
     ok((old / "CLAUDE.md").read_text(encoding="utf-8") == "# 古い版のルール\n", "--update では CLAUDE.md に取り込みの行を足さない")
-    ok("直した版" in (old / ".claude" / "skills" / "verify" / "SKILL.md").read_text(encoding="utf-8")
+    ok("直した版" in (old / ".claude" / "skills" / "cpt-verify" / "SKILL.md").read_text(encoding="utf-8")
        and "中身が違う" in r.stdout, "直した同名のスキルは上書きせず、違いを表示する")
+    ok((old / ".claude" / "skills" / old_name / "SKILL.md").exists() and (old / ".claude" / "skills" / ("cpt-" + old_name) / "SKILL.md").exists(),
+       "旧い名前のフォルダは消さず、新しい名前のスキルを足す")
 
 
 def gi_file(out, rel="03_outputs"):
@@ -968,7 +976,7 @@ STATUS_PROGRESS = """# PROGRESS.md — 試し
 ## 仮の前提
 （なし）
 """
-NO_SETUP_MSG = "セットアップ前です。/setup-project から始めてください"
+NO_SETUP_MSG = "セットアップ前です。/cpt-setup-project から始めてください"
 
 
 def status_lines(root, *extra):
@@ -1801,8 +1809,57 @@ def t_names(tmp):
     ok(".work/" in tpl and "_to_delete/" not in tpl, "成果物の .gitignore のひな形も .work/")
 
 
+# 旧いスキル名（SPEC の A3）。検査の式に文字がそのまま出ないよう、分けて書く
+OLD_SKILLS = ["setup-" + "project", "mile" + "stone", "g" + "o", "ver" + "ify", "hand" + "off", "next-" + "cycle", "ret" + "ro"]
+SKILL_NAMES = ["cpt-" + n for n in OLD_SKILLS]
+OLD_ALT = "(?:" + "|".join(OLD_SKILLS) + ")"
+SKILL_SEARCHES = [r"(^|[^A-Za-z0-9_./-])/" + OLD_ALT + r"([^a-z0-9-]|$)", r"skills/" + OLD_ALT + r"/",
+                  "`" + OLD_ALT + "`", r"^name: " + OLD_ALT + r"$"]
+
+
+def old_skill_lines(files):
+    """旧いスキル名の 4 つの検索に当たる行（目印の行と CHANGELOG は除く）。files は (パス, 本文)。"""
+    out = []
+    for path, text in files:
+        if path == "CHANGELOG":
+            continue
+        for i, line in enumerate(text.splitlines(), 1):
+            if LEGACY_MARK not in line and any(re.search(e, line) for e in SKILL_SEARCHES):
+                out.append(f"{path}:{i}")
+    return out
+
+
+def t_skills(tmp):
+    """スキル名の cpt- 化（SPEC の A3、合格条件 4）。"""
+    print("skills：.claude/skills/ のフォルダ")
+    sk = ROOT / ".claude" / "skills"
+    have = sorted(d.name for d in sk.iterdir() if d.is_dir())
+    ok(have == sorted(SKILL_NAMES), f"cpt- を付けた {len(SKILL_NAMES)} 個だけがある {have}")
+    r = run(TOOLS / "check_skill.py", *(sk / n for n in have))
+    ok(r.returncode == 0 and "警告" not in r.stdout.replace("警告 0", ""), f"すべて check_skill.py を通る（name とフォルダ名も一致） {r.stdout.strip()[-120:]!r}")
+
+    print("skills：旧い名前の参照")
+    ls = git(ROOT, "ls-files")
+    sys.path.insert(0, str(TOOLS))
+    import plans
+    if ls.returncode != 0 or [x for x in plans.read_rows(ROOT)]:
+        print("  --  テンプレートのリポジトリではないので数えない")
+    else:
+        files = []
+        for f in ls.stdout.splitlines():
+            try:
+                files.append((f, (ROOT / f).read_text(encoding="utf-8")))
+            except (OSError, UnicodeDecodeError):
+                continue
+        hit = old_skill_lines(files)
+        ok(not hit, f"4 つの検索が 0 行（{len(hit)} 行） {hit[:6]}")
+    bad = [("a.md", "次は /" + OLD_SKILLS[1] + " で"), ("b.md", "skills/" + OLD_SKILLS[3] + "/SKILL.md"), ("c.md", "`" + OLD_SKILLS[2] + "`"),
+           ("d.md", "name: " + OLD_SKILLS[6]), ("e.md", "06_" + OLD_SKILLS[4] + "/ と /cpt-" + OLD_SKILLS[3]), ("f.md", "/" + OLD_SKILLS[0] + " # " + LEGACY_MARK)]
+    ok(old_skill_lines(bad) == ["a.md:1", "b.md:1", "c.md:1", "d.md:1"], f"負例：数え方 {old_skill_lines(bad)}")
+
+
 def main():
-    names = sys.argv[1:] or ["setup", "plans", "checks", "cycle", "migrate", "gitzones", "names", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
+    names = sys.argv[1:] or ["setup", "plans", "checks", "cycle", "migrate", "gitzones", "names", "skills", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:

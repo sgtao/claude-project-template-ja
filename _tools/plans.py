@@ -291,7 +291,7 @@ def approve_plan(root, folder=None):
         t = progress.read_text(encoding="utf-8")
         t = re.sub(r"^(\s*-\s*)状態[^\n]*承認待ち[^\n]*$", rf"\g<1>状態：{version} 進行中（承認済み。{today}）", t, count=1, flags=re.M)
         t = re.sub(r"^(\s*-\s*)次の一手：PLAN\.md を埋めて承認を得る[^\n]*$",
-                   rf"\g<1>次の一手：{target.name} の最初のマイルストーンに着手する（/milestone）", t, count=1, flags=re.M)
+                   rf"\g<1>次の一手：{target.name} の最初のマイルストーンに着手する（/cpt-milestone）", t, count=1, flags=re.M)
         progress.write_text(t, encoding="utf-8")
     return target
 

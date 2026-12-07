@@ -174,7 +174,7 @@ def main():
     else:
         active = [n for n in CREATED if spec_found and (plan / n).exists()]
         report(bool(active), f"仕様のファイル: {', '.join(shown(plan / n) for n in active) or 'まだない（セットアップ前）'}",
-               "python3 _tools/setup.py か /setup-project を実行する")
+               "python3 _tools/setup.py か /cpt-setup-project を実行する")
         report(len(active) <= 1, "仕様のファイルは 1 つだけ", "使わないほうを消す")
         for f in sorted({f for n in active for f in CREATED[n]}):
             if f == "KICKOFF.md" and len(good_rows) > 1:

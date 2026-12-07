@@ -24,7 +24,7 @@ import plans  # noqa: E402  今の計画のフォルダ（旧い構成なら roo
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 SPECS = ("SPEC.md", "BRIEF.md", "PLAYBOOK.md")  # doctor.py の CREATED と同じ 3 種
-NO_SETUP = "セットアップ前です。/setup-project から始めてください"
+NO_SETUP = "セットアップ前です。/cpt-setup-project から始めてください"
 UNREADABLE = "読めない"
 MAX_LEN = 200  # 1 行の長さ。超えたら切る（起動時に Claude の文脈へ入るため）
 DATE_RE = re.compile(r"(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})")

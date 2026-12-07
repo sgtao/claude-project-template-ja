@@ -81,7 +81,7 @@ def main():
         s = plans.spec_path(d) if d is not None else None
         if s is None:
             sys.exit("SPEC.md・BRIEF.md・PLAYBOOK.md のどれもありません（セットアップ前）。"
-                     "python3 _tools/setup.py か /setup-project を実行してください。")
+                     "python3 _tools/setup.py か /cpt-setup-project を実行してください。")
         targets = [s]
     total = sum(check(p) for p in targets)
     sys.exit(1 if total else 0)

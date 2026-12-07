@@ -25,7 +25,7 @@ git init && git add -A && git commit -m "init from template"
 
 # 2. ヒアリングに答える（どちらか）
 python3 _tools/setup.py          # 端末で答える
-#   または Claude Code を開いて  /setup-project  と入力する（選択式で聞かれる）
+#   または Claude Code を開いて  /cpt-setup-project  と入力する（選択式で聞かれる）
 
 # 3. 点検する（「合格条件の点検」だけ NG なのは、この時点では正常）
 python3 _tools/doctor.py
@@ -62,15 +62,15 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | 段階 | やること | 使うもの |
 |---|---|---|
 | 1. 仕様 | 仕様のファイルの [要記入] を埋める → ★確認 | `KICKOFF.md` |
-| 2. 最小版 | 粗くても最後まで通す（知的作業は対象 1 件、専門作業は実例 1 件）→ ★確認 | `/milestone` |
-| 3. 反復 | マイルストーンを 1 つずつ。検査 → 計画と差分の突き合わせ → 記録 → コミット | `/milestone` |
-| 4. 検証 | 機械検査、実物の通し、独立した審査、仕込み検査 | `/verify` |
+| 2. 最小版 | 粗くても最後まで通す（知的作業は対象 1 件、専門作業は実例 1 件）→ ★確認 | `/cpt-milestone` |
+| 3. 反復 | マイルストーンを 1 つずつ。検査 → 計画と差分の突き合わせ → 記録 → コミット | `/cpt-milestone` |
+| 4. 検証 | 機械検査、実物の通し、独立した審査、仕込み検査 | `/cpt-verify` |
 | 5. 出力 | ★承認の後、最終の出力 | |
 | 公開の前 | 公開するリポジトリは、push の前に作者欄のメール・個人の絶対パス・秘密らしい文字列（コミットメッセージを含む）を点検する | `check_publish.py` |
-| 区切り | セッションを終える・別セッションに渡す | `/handoff` |
-| 次の版 | 今の計画を締め、次の版の計画（`PLAN.md`）を作る | `/next-cycle` |
-| 随時 | 一文の依頼を、最初に 1 回だけ聞いて、止まらず実行し、自己評価して直す | `/go` |
-| 随時 | 履歴からルールを見直す | `/retro` |
+| 区切り | セッションを終える・別セッションに渡す | `/cpt-handoff` |
+| 次の版 | 今の計画を締め、次の版の計画（`PLAN.md`）を作る | `/cpt-next-cycle` |
+| 随時 | 一文の依頼を、最初に 1 回だけ聞いて、止まらず実行し、自己評価して直す | `/cpt-go` |
+| 随時 | 履歴からルールを見直す | `/cpt-retro` |
 
 ## ファイルの地図
 
@@ -90,7 +90,7 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | `06_handoff/` | 引き継ぎメモ（セッションの区切りごと） |
 | `_tools/` | 検査・記録・セットアップのスクリプト（Python の標準ライブラリだけで動く）→ [一覧](_tools/README.md) |
 | `_examples/` | ヒアリングの質問、答えとプロンプトの見本、検査の見本 → [説明](_examples/README.md) |
-| `.claude/skills/` | スキル：`setup-project`、`milestone`、`go`、`verify`、`handoff`、`next-cycle`、`retro` |
+| `.claude/skills/` | スキル：`cpt-setup-project`、`cpt-milestone`、`cpt-go`、`cpt-verify`、`cpt-handoff`、`cpt-next-cycle`、`cpt-retro` |
 | `.claude/agents/` | サブエージェント：`reviewer`（Opus、審査）、`implementer`（Sonnet、実装） |
 | `.claude/settings.json` | 権限とフックの初期設定 |
 | `.claude/hooks/` | フック：起動時の点検（仕様と状態・次の一手・最新の引き継ぎメモ・待ち・未コミットの 5 行）、質問の原文の控え、記録の漏れの知らせ（1 回だけ）。止めるときは `config.json` を直す（`record_check`：remind／notify／off、`session_status`：on／off）。git の履歴があるリポジトリで使う |
@@ -116,9 +116,9 @@ git で管理するものは、次の 3 つ（と、別のリポジトリ）に�
 | `PROGRESS.md` | 現在地、チェックリスト、次の一手。セッションをまたぐ記憶 | セットアップ |
 | `DECISIONS.md` | 決めたことと、失敗から決めたルールの台帳 | セットアップ |
 | `KICKOFF.md` | 最初のプロンプト（対象と始め方で中身が違う） | セットアップ |
-| `06_handoff/` | 引き継ぎメモ（日付と連番のファイル） | `/handoff` |
-| `MANUAL-CHECK.md` | 対話でしか確かめられない動作を、人が確かめる手順 | `/verify` |
-| `PLAN.md` | 次の版の改修計画（承認の後、仕様のファイルに反映する） | `/next-cycle` |
+| `06_handoff/` | 引き継ぎメモ（日付と連番のファイル） | `/cpt-handoff` |
+| `MANUAL-CHECK.md` | 対話でしか確かめられない動作を、人が確かめる手順 | `/cpt-verify` |
+| `PLAN.md` | 次の版の改修計画（承認の後、仕様のファイルに反映する） | `/cpt-next-cycle` |
 
 セットアップをやり直すときは `python3 _tools/setup.py --force`。`DECISIONS.md`・`LEDGER.csv`・`05_evals/cases.csv` は
 書き足していく台帳なので、`--force` でも上書きしない。
@@ -151,7 +151,7 @@ effort は、Opus は medium、Sonnet は high から始め、検査で落ちる
 - MCP を使う場合だけ Node.js（`npx`）
 
 ## テンプレートを育てる
-プロジェクトで `/retro` や `/next-cycle` から生まれたルールや検査のうち、ほかのプロジェクトでも使えるものは、
+プロジェクトで `/cpt-retro` や `/cpt-next-cycle` から生まれたルールや検査のうち、ほかのプロジェクトでも使えるものは、
 このテンプレートに戻す。質問を足すときは `_examples/hearing/questions.json` と
 `_templates/` のひな形に、同じ名前の `{{KEY}}` を置く。ひな形を直したら、直下の `SPEC.md` などではなく
 `_templates/` のほうを直す（直下のファイルは、テンプレートには入れない）。

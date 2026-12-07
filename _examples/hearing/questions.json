@@ -1,5 +1,5 @@
 {
-  "_comment": "初期セットアップの質問。_tools/setup.py と /setup-project スキルの両方が、このファイルを使う。質問を足すときは、_templates/ のひな形に同じ名前の {{KEY}} を置く。when は「キー: 当てはまる値の一覧」で、すべて満たすときだけ聞く。",
+  "_comment": "初期セットアップの質問。_tools/setup.py と /cpt-setup-project スキルの両方が、このファイルを使う。質問を足すときは、_templates/ のひな形に同じ名前の {{KEY}} を置く。when は「キー: 当てはまる値の一覧」で、すべて満たすときだけ聞く。",
   "questions": [
     {
       "key": "PROJECT_NAME",

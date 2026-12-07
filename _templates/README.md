@@ -1,6 +1,6 @@
 # _templates/
 
-セットアップで直下に作るファイルのひな形。`_tools/setup.py`（と `/setup-project`）だけが読む。
+セットアップで直下に作るファイルのひな形。`_tools/setup.py`（と `/cpt-setup-project`）だけが読む。
 `{{KEY}}` にヒアリングの答えが入り、答えのない `{{KEY}}` は `[要記入: KEY]` になる。
 
 | ひな形 | 直下に作るファイル | 作られる型 |
@@ -20,9 +20,9 @@
 
 | ひな形 | 作るファイル | 作るとき |
 |---|---|---|
-| `_HANDOFF.md` | `06_handoff/<MMDD-NN>_<話題>.md` | `/handoff`（`handoff.py new`） |
-| `_MANUAL-CHECK.md` | `MANUAL-CHECK.md` | `/verify` の実物の通しで、対話でしか確かめられない動作があるとき |
-| `_PLAN.md` | `PLAN.md` | `/next-cycle`（`cycle.py start`） |
+| `_HANDOFF.md` | `06_handoff/<MMDD-NN>_<話題>.md` | `/cpt-handoff`（`handoff.py new`） |
+| `_MANUAL-CHECK.md` | `MANUAL-CHECK.md` | `/cpt-verify` の実物の通しで、対話でしか確かめられない動作があるとき |
+| `_PLAN.md` | `PLAN.md` | `/cpt-next-cycle`（`cycle.py start`） |
 
 成果物の `.gitignore` の材料（`_tools/gitignore.py` だけが読む）：
 
