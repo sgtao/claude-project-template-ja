@@ -2,7 +2,7 @@
 """引き継ぎメモの作成と、最新のメモの検索。標準ライブラリのみで動く。
 
   new <話題> [--date MMDD] : 06_handoff/<MMDD-NN>_<話題>.md を _templates/_HANDOFF.md から作る。
-                             NN は同じ日の連番（締めた計画の 04_plans/*/handoff/ と、旧い 04_logs/*/handoff/ のメモも数える）
+                             NN は同じ日の連番（締めた計画の 04_plans/*/handoff/ と、旧い 04_logs/*/handoff/ のメモも数える）（cpt-legacy）
   latest                   : 最新のメモのパスを表示する（なければ終了コード 1）
   check [<メモ>]           : 7 節の ```text の枠（次のセッションの最初のメッセージ）に 6 項目があるか点検する。
                              省略すると latest と同じ探し方で最新のメモを見る。欠けや空は項目名を出して終了コード 1
@@ -31,7 +31,7 @@ SLUG_RE = re.compile(r"^[a-z0-9]+([.\-][a-z0-9]+)*$")
 def memos(archive=True):
     files = [p for p in DIR.glob("*.md") if NAME_RE.match(p.name)] if DIR.is_dir() else []
     if archive:
-        for base in ("04_plans", "04_logs"):  # 04_logs は旧い構成。読むだけ
+        for base in ("04_plans", "04_logs"):  # cpt-legacy 04_logs は旧い構成。読むだけ
             files += [p for p in (ROOT / base).glob("*/handoff/*.md") if NAME_RE.match(p.name)]
     return files
 

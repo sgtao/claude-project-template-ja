@@ -10,7 +10,7 @@
 
 使い方:
   python3 _tools/check_ledger.py --doc 03_outputs/report.md
-  python3 _tools/check_ledger.py --ledger LEDGER.csv --doc out.md --sources 01_sources --units units.txt
+  python3 _tools/check_ledger.py --ledger LEDGER.csv --doc out.md --sources 01_docs --units units.txt
 
 終了コード: 不合格があれば 1、なければ 0（警告だけなら 0）。
 """
@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+LEGACY_DOCS = "01_sources"  # cpt-legacy 旧い版の資料のフォルダ（既定の 01_docs がないときだけ読む）
 KINDS = ("記載", "計算", "解釈", "推測")
 HEDGES = ("可能性", "推測", "考えられ", "とみられ", "解釈", "確認が必要", "かもしれ", "おそれ", "仮定", "想定")
 ID_RE = re.compile(r"\[(L-\d+)\]")
@@ -46,13 +47,15 @@ def main():
     ap = argparse.ArgumentParser(description="証拠台帳と成果物の機械検査")
     ap.add_argument("--ledger", default="LEDGER.csv")
     ap.add_argument("--doc", help="成果物（Markdown かテキスト）。省略すると台帳だけ検査する")
-    ap.add_argument("--sources", default="01_sources", help="出所ファイルの置き場所")
+    ap.add_argument("--sources", default="01_docs", help="出所ファイルの置き場所（既定は 01_docs）")
     ap.add_argument("--units", help="扱うべき単位を 1 行に 1 つ書いたファイル")
     a = ap.parse_args()
 
     fails, warns = [], []
     ledger_path = ROOT / a.ledger if not Path(a.ledger).is_absolute() else Path(a.ledger)
     src_dir = ROOT / a.sources if not Path(a.sources).is_absolute() else Path(a.sources)
+    if a.sources == "01_docs" and not src_dir.is_dir() and (ROOT / LEGACY_DOCS).is_dir():
+        src_dir = ROOT / LEGACY_DOCS  # 旧い版のプロジェクト
     if not ledger_path.is_file():
         sys.exit(f"台帳がありません: {a.ledger}（知的作業のセットアップで作られます。"
                  "ひな形は _templates/_LEDGER.csv）")

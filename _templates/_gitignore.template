@@ -13,7 +13,7 @@ CLAUDE.local.md
 # 検査や審査の一時ファイル
 .playwright-mcp/
 test-results/
-_to_delete/
+.work/
 *.tmp
 
 # 大きな生成物（必要なものだけ、行を消して追跡する）

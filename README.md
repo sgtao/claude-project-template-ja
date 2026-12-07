@@ -82,7 +82,7 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | `HISTORY.md` | 会話の記録・参照・改善のルール（CLAUDE.md から読み込まれる） |
 | `_templates/` | セットアップで作られるファイルと、途中で作る文書のひな形 → [説明](_templates/README.md) |
 | `00_references/` | 秘匿の資料・個人情報を含む資料を置く（git で管理しない。README だけ追跡する） |
-| `01_sources/` | 資料、素材、過去の実例、複製元を置く（git で管理する。`01_docs/` への改名は 0.1.0 の途中） |
+| `01_docs/` | 資料、素材、過去の実例、複製元を置く（git で管理する。秘匿の資料は `00_references/` に置く） |
 | `02_conversations/` | 会話の記録 |
 | `03_outputs/` | 成果物を置く（別の git リポジトリにしてもよい → [docs/usecases.md](docs/usecases.md)） |
 | `05_evals/` | 評価の実行記録（実物の入力を通した入出力）と、評価ケース表 |

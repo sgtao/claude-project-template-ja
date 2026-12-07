@@ -41,8 +41,8 @@ KICKOFF の段階で Claude が案を作り、ユーザーが確かめる。
 ## 試す
 
 ```bash
-python3 _tools/setup.py --answers _examples/answers/browser-game.json --out /tmp/try-build
-python3 _tools/setup.py --answers _examples/answers/contract-review.json --out /tmp/try-knowledge
+python3 _tools/setup.py --answers _examples/answers/browser-game.json --out .work/try-build
+python3 _tools/setup.py --answers _examples/answers/contract-review.json --out .work/try-knowledge
 python3 _tools/selftest.py setup   # すべての見本を一度に
 ```
 

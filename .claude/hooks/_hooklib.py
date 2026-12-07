@@ -44,7 +44,7 @@ def is_set_up(root):
 
 
 def pending_dir(root):
-    return root / "02_conversations" / ".pending"
+    return root / ".work" / "pending"
 
 
 def safe_id(session_id):

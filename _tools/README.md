@@ -27,17 +27,17 @@
 ## 例
 
 ```bash
-python3 _tools/setup.py --answers _examples/answers/browser-game.json --out /tmp/try   # 試し書き
+python3 _tools/setup.py --answers _examples/answers/browser-game.json --out .work/try   # 試し書き
 python3 _tools/check_spec.py SPEC.md
-python3 _tools/check_ledger.py --doc 03_outputs/report.md --units 01_sources/units.txt
-python3 _tools/seed_errors.py seed --in 03_outputs/report.md --out /tmp/seeded.md --key /tmp/key.json
-python3 _tools/seed_errors.py score --key /tmp/key.json --report /tmp/review.md
+python3 _tools/check_ledger.py --doc 03_outputs/report.md --units 01_docs/units.txt
+python3 _tools/seed_errors.py seed --in 03_outputs/report.md --out .work/seeded.md --key .work/key.json
+python3 _tools/seed_errors.py score --key .work/key.json --report .work/review.md
 python3 _tools/conv.py find 合格条件
 python3 _tools/check_cases.py --allow-pending
 python3 _tools/check_skill.py .claude/skills/*
 python3 _tools/cycle.py close                 # 試し。--apply で実行
 python3 _tools/adopt.py --target ../my-app    # 試し。--apply で実行
-python3 _tools/harvest.py --from ../my-project --out /tmp/harvest.md
+python3 _tools/harvest.py --from ../my-project --out .work/harvest.md
 python3 _tools/check_publish.py --repo 03_outputs/app
 python3 _tools/selftest.py
 ```

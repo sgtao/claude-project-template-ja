@@ -22,7 +22,7 @@
 使い方:
   python3 _tools/setup.py                         # 端末で対話
   python3 _tools/setup.py --answers answers.json  # 答えのファイルから（Claude や自動実行用）
-  python3 _tools/setup.py --answers a.json --out /tmp/x  # 別の場所に出す（試し書き）
+  python3 _tools/setup.py --answers a.json --out .work/x  # 別の場所に出す（試し書き。.work/ は git で管理しない）
 """
 import argparse
 import datetime

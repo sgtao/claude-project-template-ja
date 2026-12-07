@@ -31,7 +31,7 @@ description: テンプレートから始めたリポジトリの初期セット�
 4. 依頼が `_examples/prompts/` の例に近いときは、その例を見せて「この形でよいか」を確かめてもよい。
 5. 答えを JSON にして一時ファイルに書き、実行する。
    ```bash
-   python3 _tools/setup.py --answers /tmp/answers.json   # 一時ファイルは /tmp かスクラッチの場所に置く
+   python3 _tools/setup.py --answers .work/answers.json   # 一時ファイルは .work/ に置く（git で管理しない）
    ```
    不備のエラーが出たら、その項目だけを聞き直す。
    成果物のフォルダ（`TARGET_DIR`。未指定なら `03_outputs/`）の `.gitignore` も、ここで作られる。出力の「・」の行に、

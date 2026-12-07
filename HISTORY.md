@@ -20,11 +20,11 @@
 # チャットの最初の回答の後（1 回だけ）
 python3 _tools/conv.py new <kebab-case-topic> --title "チャットの題名"
 # 回答のたびに（質問と回答は一時ファイルに書いて渡す）
-python3 _tools/conv.py add --q-title "質問の短い題名" --q-file /tmp/q.txt --a-file /tmp/a.md \
+python3 _tools/conv.py add --q-title "質問の短い題名" --q-file .work/q.txt --a-file .work/a.md \
     --changed 03_outputs/report.md
 ```
 
-フック（`.claude/hooks/record_prompt.py`）が質問の原文を `02_conversations/.pending/` に控えているときは、
+フック（`.claude/hooks/record_prompt.py`）が質問の原文を `.work/pending/` に控えているときは、
 `--q-file` を省けば、その原文が使われる。応答を終える前に記録がないと、フック（`check_record.py`）が 1 回だけ促す
 （`.claude/hooks/config.json` の `record_check` で notify／off に変えられる）。
 

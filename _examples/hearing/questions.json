@@ -118,7 +118,7 @@
       "key": "UPSTREAM",
       "ask": "複製元はどこですか？（URL かパス。分かればコミットやタグも）",
       "when": {"MODE": ["fork"]},
-      "example": "https://github.com/example/skills（タグ v1.4）、01_sources/12_dev-skill-craft",
+      "example": "https://github.com/example/skills（タグ v1.4）、01_docs/12_dev-skill-craft",
       "required": true
     },
     {
@@ -148,7 +148,7 @@
     {
       "key": "SOURCES",
       "ask": "使う素材や資料はありますか？（ファイル名、URL、手元のデータ、過去の作業の実例など）",
-      "example": "01_sources/contract.md、過去 3 年の売上 CSV、先月の締めの作業メモ",
+      "example": "01_docs/contract.md、過去 3 年の売上 CSV、先月の締めの作業メモ",
       "default": "なし"
     },
     {

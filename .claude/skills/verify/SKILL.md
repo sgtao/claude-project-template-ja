@@ -8,7 +8,7 @@ description: 成果物を、機械検査・実物の通し・独立した審査�
 ## 1. 機械検査
 - 仕様の点検：`python3 _tools/check_spec.py`
 - 制作：SPEC.md の合格条件ごとの検査（テスト、計測、キーフレームの画像）を、すべて実行する
-- 知的作業：`python3 _tools/check_ledger.py --doc <成果物> --units 01_sources/units.txt`。
+- 知的作業：`python3 _tools/check_ledger.py --doc <成果物> --units 01_docs/units.txt`。
   数値があれば、台帳と元データからコードで再計算する
 - 専門作業：`python3 _tools/check_cases.py`（未実行を残さない）。スキルを作ったら `python3 _tools/check_skill.py <フォルダ>`
 - **検査の検査**：このサイクルで足した検査は、わざと壊した入力（負例）で不合格になることを確かめる。
@@ -56,9 +56,9 @@ description: 成果物を、機械検査・実物の通し・独立した審査�
 最終の成果物を出す前に 1 回行う。知的作業では必ず、制作と専門作業では数値の仕様書・設定表・判断の基準があるときに行う。
 
 ```bash
-python3 _tools/seed_errors.py seed --in <成果物か資料> --out /tmp/seeded.md --key /tmp/key.json --n 5
-# reviewer に /tmp/seeded.md を審査させ、報告を /tmp/review.md に保存する（key.json は渡さない）
-python3 _tools/seed_errors.py score --key /tmp/key.json --report /tmp/review.md
+python3 _tools/seed_errors.py seed --in <成果物か資料> --out .work/seeded.md --key .work/key.json --n 5
+# reviewer に .work/seeded.md を審査させ、報告を .work/review.md に保存する（key.json は渡さない）
+python3 _tools/seed_errors.py score --key .work/key.json --report .work/review.md
 ```
 
 種類は `--kinds number,small,unit,negation,link,step,contradict` で選ぶ（既定は `number`。`--n` は種類ごとの個数）。
@@ -66,7 +66,7 @@ python3 _tools/seed_errors.py score --key /tmp/key.json --report /tmp/review.md
 採点で「審査では見つかりにくい種類」に出たものは、機械の検査か、審査の指示で補う。
 
 検出が 8 割未満なら、審査の役割の指示か、渡す資料を見直して、やり直す。
-仕込んだ写しは `/tmp` に置き、リポジトリの成果物と混ぜない。
+仕込んだ写しと答え（key.json）は `.work/` に置き、リポジトリの成果物と混ぜない（`.work/` は git で管理しない）。
 
 ## 報告
 合格条件を 1 つずつ「合格／不合格／未検証」で並べ、未検証には理由を書く。省いた段があれば、段と理由を書く。

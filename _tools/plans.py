@@ -13,7 +13,7 @@
   python3 _tools/plans.py approve [--folder <フォルダ名>] [--root <フォルダ>]   承認待ちの PLAN.md を仕様のファイルにして「進行中」にする
 
   python3 _tools/plans.py migrate --slug S [--version v0-1-0] [--date YYMMDD] [--root <フォルダ>] [--apply]
-                                  旧い構成（直下の仕様・PROGRESS.md・KICKOFF.md と 04_logs/）を 04_plans/ に移す（既定は試し）
+                                  旧い構成（直下の仕様・PROGRESS.md・KICKOFF.md と 04_logs/）を 04_plans/ に移す（既定は試し）（cpt-legacy）
 
   --root は試し用。既定はこのリポジトリ。
 """
@@ -317,14 +317,14 @@ def plan_migration(root, slug, version="v0-1-0", date=None):
     if not PLAN_RE.match(cur):
         raise ValueError(f"フォルダ名 {cur} が規則に合いません（--slug は英小文字・数字・ハイフン、--version は v0-1-0 の形）")
     acts, notes, taken = [], [], {cur}
-    logs = root / "04_logs"
+    logs = root / "04_logs"  # cpt-legacy
     for d in sorted(p for p in logs.iterdir() if p.is_dir()) if logs.is_dir() else []:
         m = LEGACY_NAME_RE.match(d.name)
         if d.name.startswith("pre-setup-"):
             acts.append(("移す", d, root / PLANS_DIR / cur / d.name))
             continue
         if not m:
-            notes.append(f"04_logs/{d.name}/ は版の名前（v0-0-1 の形）ではないので移しません（必要なら手で 04_plans/ に移す）")
+            notes.append(f"04_logs/{d.name}/ は版の名前（v0-0-1 の形）ではないので移しません（必要なら手で 04_plans/ に移す）")  # cpt-legacy
             continue
         name = "v{}-{}-{}".format(*m.groups())
         rd = d / "README.md"
@@ -332,9 +332,9 @@ def plan_migration(root, slug, version="v0-1-0", date=None):
         cdate = f"{dm.group(1)[2:]}{dm.group(2)}{dm.group(3)}" if dm else date
         folder = f"{cdate}_{slug}_{name}"
         if folder in taken or (root / PLANS_DIR / folder).exists():
-            raise ValueError(f"{PLANS_DIR}/{folder} がすでにあります（04_logs/{d.name}/ の移し先と重なります）")
+            raise ValueError(f"{PLANS_DIR}/{folder} がすでにあります（04_logs/{d.name}/ の移し先と重なります）")  # cpt-legacy
         taken.add(folder)
-        acts.append(("計画", folder, (kind, "締め", cdate, f"旧い構成から移した記録（04_logs/{d.name}/）")))
+        acts.append(("計画", folder, (kind, "締め", cdate, f"旧い構成から移した記録（04_logs/{d.name}/）")))  # cpt-legacy
         acts.append(("移す", d, root / PLANS_DIR / folder))
     acts.insert(0, ("計画", cur, (kind, "進行中", date, "旧い構成から移した今の計画")))
     for n in (docs[0], *LEGACY_ROOT_FILES):
@@ -351,7 +351,7 @@ def plan_migration(root, slug, version="v0-1-0", date=None):
                      "会話の記録の確認などのフックが黙って止まります。テンプレートの同じファイルで置き換えてください"
                      "（自分で直した箇所があれば手で取り込む）")
     if logs.is_dir():
-        notes.append("移した後の 04_logs/ には README.md などが残ります。この版では使わないので、不要なら承認を得て消してください")
+        notes.append("移した後の 04_logs/ には README.md などが残ります。この版では使わないので、不要なら承認を得て消してください")  # cpt-legacy
     return acts, notes
 
 
@@ -398,7 +398,7 @@ def main(argv=None):
         pp = sub.add_parser(name, help=hp)
         pp.add_argument("--folder", help="対象のフォルダ名（既定は、進行中／承認待ちの 1 つ）")
         _root_arg(pp)
-    pm = sub.add_parser("migrate", help="旧い構成（直下の仕様・04_logs/）を 04_plans/ に移す（既定は試し）")
+    pm = sub.add_parser("migrate", help="旧い構成（直下の仕様・04_logs/）を 04_plans/ に移す（既定は試し）")  # cpt-legacy
     pm.add_argument("--slug", required=True, help="テーマ（英小文字・数字・ハイフン）")
     pm.add_argument("--version", default="v0-1-0", help="今の計画の版")
     pm.add_argument("--date", help="今の計画の日付 YYMMDD（既定は今日）")

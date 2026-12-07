@@ -44,8 +44,8 @@
 - 直したら、次の試し書きで出力を確かめる
 
 ```bash
-python3 _tools/setup.py --answers _examples/answers/browser-game.json --out /tmp/try-build
-python3 _tools/setup.py --answers _examples/answers/contract-review.json --out /tmp/try-knowledge
-python3 _tools/setup.py --answers _examples/answers/fork-skill-plugin.json --out /tmp/try-craft
+python3 _tools/setup.py --answers _examples/answers/browser-game.json --out .work/try-build
+python3 _tools/setup.py --answers _examples/answers/contract-review.json --out .work/try-knowledge
+python3 _tools/setup.py --answers _examples/answers/fork-skill-plugin.json --out .work/try-craft
 python3 _tools/selftest.py setup    # 全部の見本と 12 通りの組み合わせを一度に試す
 ```

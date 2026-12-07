@@ -17,7 +17,7 @@
                   _examples/hearing/ の中のファイル）は同じ名前のファイルを上書きし、足りないスキル・エージェント・
                   フォルダを足す。ファイルは消さない。同じ名前のスキル・エージェント・フックで中身が違うものは、表示だけする。
                   上書きするファイルのうち、プロジェクトで直した可能性があるもの（テンプレートのどの版とも違う）には印を付け、
-                  --apply では上書き前の写しを _to_delete/adopt-backup-<日時>/ に残す
+                  --apply では上書き前の写しを .work/backup/adopt-backup-<日時>/ に残す
 
 使い方:
   python3 _tools/adopt.py --target ../my-app            # 試し
@@ -46,7 +46,7 @@ OWN = {"_tools": "_tools/setup.py", "_templates": "_templates/_SPEC.md",
        "_examples/hearing": "_examples/hearing/questions.json", "HISTORY.md": None}
 # .gitignore に足すのは、仕組みが要る行だけ。ほかの行（build/ など）は、既存の使い方とぶつかりうるので表示だけする
 GI_NEED = [".env", ".env.*", "!.env.example", "secrets/", ".claude/settings.local.json", "CLAUDE.local.md",
-           "__pycache__/", "*.py[cod]", ".playwright-mcp/", "_to_delete/", ".work/", "02_conversations/.pending/",
+           "__pycache__/", "*.py[cod]", ".playwright-mcp/", ".work/",
            "00_references/*", "!00_references/README.md"]
 SKIP = {"__pycache__", ".DS_Store"}
 
@@ -112,7 +112,7 @@ def plan(target, link, update=False):
             mine = modified_by_project(target)
         else:
             notes.append("テンプレートに過去の版と見比べられる git の履歴がないため、プロジェクトで直したファイルかどうかは判定できません。"
-                         "上書きするファイルは、実行後に _to_delete/adopt-backup-*/ の写しと見比べてください")
+                         "上書きするファイルは、実行後に .work/backup/adopt-backup-*/ の写しと見比べてください")
     for t in TREES:
         dst = target / t
         if dst.exists() and update:
@@ -136,7 +136,7 @@ def plan(target, link, update=False):
                 notes.append(f".claude/{kind}/{src.name} は新しい版と中身が違う（プロジェクトで直した可能性があるため上書きしない。"
                              f"テンプレートの同じ場所と diff -r で見比べて、手で取り込む）")
             acts.append(("既存のまま" if dst.exists() else "置く", src, dst, f"{kind} の同名あり" if dst.exists() else ""))
-    for old, new in (("04_evals", "05_evals"), ("05_logs", "04_logs")):  # 旧い版のテンプレートのフォルダ名
+    for old, new in (("04_evals", "05_evals"), ("05_logs", "04_logs"), ("01_sources", "01_docs")):  # cpt-legacy 旧い版のテンプレートのフォルダ名
         if (target / old).is_dir() and not (target / new).exists():
             notes.append(f"{old}/ は旧い版のフォルダ名。この版では {new}/。中身を引き継ぐなら、先に git mv {old} {new} を実行してから"
                          f"やり直す（先にやらないと、空の {new}/ ができて {old}/ と二重になる）")
@@ -146,9 +146,9 @@ def plan(target, link, update=False):
                      "上書きする前に 今の計画のフォルダ（04_plans/<日付>_<テーマ>_v0-1-0/）の pre-setup-<日付>/ に写してから作り直す。写した中身は、新しい仕様の"
                      "「今の状態（後付け）」に移す")
     if update and any((target / n).is_file() for n in ("SPEC.md", "BRIEF.md", "PLAYBOOK.md")):
-        notes.append("旧い構成（直下に仕様のファイル・PROGRESS.md・KICKOFF.md、締めた記録は 04_logs/）です。更新の後に、"
+        notes.append("旧い構成（直下に仕様のファイル・PROGRESS.md・KICKOFF.md、締めた記録は 04_logs/）です。更新の後に、"  # cpt-legacy
                      f"python3 {target / '_tools' / 'plans.py'} migrate --slug <テーマ> --root {target} で移す予定を見て、"
-                     "よければ --apply を付けて実行する（04_plans/ に移る。04_logs/ は読むだけで残る）")
+                     "よければ --apply を付けて実行する（04_plans/ に移る。04_logs/ は読むだけで残る）")  # cpt-legacy
     claude = target / "CLAUDE.md"
     if not claude.exists():
         acts.append(("置く", ROOT / "CLAUDE.md", claude, ""))
@@ -226,7 +226,7 @@ def main():
     if not a.apply:
         print("\n実行するには --apply を付けてください。")
         return
-    backup = target / "_to_delete" / f"adopt-backup-{datetime.datetime.now():%Y%m%d-%H%M%S}"
+    backup = target / ".work" / "backup" / f"adopt-backup-{datetime.datetime.now():%Y%m%d-%H%M%S}"
     for kind, src, dst, _ in acts:
         if kind == "更新する":
             dst.parent.mkdir(parents=True, exist_ok=True)
