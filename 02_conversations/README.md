@@ -1,7 +1,7 @@
 ###### [toTopPage](../README.md)
 # 02_conversations/
 
-会話の記録を置く場所。1 チャットにつき 1 ファイル。記録のルールは [HISTORY.md](../HISTORY.md) にある。
+会話の記録を置く場所。1 チャットにつき 1 ファイル。**git で管理する**（3 区分の表は [README.md](../README.md)）。記録のルールは [HISTORY.md](../HISTORY.md) にある。
 
 ## ファイル名
 `MMDD-NN_<kebab-case の話題>.md`（`MMDD` はチャット開始日、`NN` は同日内の連番）

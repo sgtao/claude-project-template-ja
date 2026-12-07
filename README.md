@@ -81,7 +81,8 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | `CLAUDE.md` | Claude の既定ルール（進め方、承認、始め方ごとの注意、検査、モデルの使い分け） |
 | `HISTORY.md` | 会話の記録・参照・改善のルール（CLAUDE.md から読み込まれる） |
 | `_templates/` | セットアップで作られるファイルと、途中で作る文書のひな形 → [説明](_templates/README.md) |
-| `01_sources/` | 資料、素材、過去の実例、複製元を置く |
+| `00_references/` | 秘匿の資料・個人情報を含む資料を置く（git で管理しない。README だけ追跡する） |
+| `01_sources/` | 資料、素材、過去の実例、複製元を置く（git で管理する。`01_docs/` への改名は 0.1.0 の途中） |
 | `02_conversations/` | 会話の記録 |
 | `03_outputs/` | 成果物を置く（別の git リポジトリにしてもよい → [docs/usecases.md](docs/usecases.md)） |
 | `05_evals/` | 評価の実行記録（実物の入力を通した入出力）と、評価ケース表 |
@@ -95,6 +96,15 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | `.claude/hooks/` | フック：起動時の点検（仕様と状態・次の一手・最新の引き継ぎメモ・待ち・未コミットの 5 行）、質問の原文の控え、記録の漏れの知らせ（1 回だけ）。止めるときは `config.json` を直す（`record_check`：remind／notify／off、`session_status`：on／off）。git の履歴があるリポジトリで使う |
 | `.claude/publish-allow.txt` | `check_publish.py` の中身の検査から外すファイルの一覧 |
 | `.mcp.json.example` | MCP の設定例（有効化は手動）→ [手順](docs/setup-mcp-and-skills.md) |
+
+git で管理するものは、次の 3 つ（と、別のリポジトリ）に分ける。秘匿の資料・個人情報を含む資料は `00_references/` に置く。
+
+| 区分 | フォルダ・ファイル | `.gitignore` |
+|---|---|---|
+| 管理する | `01_docs/`・`02_conversations/`・`03_outputs/`（別のリポジトリにしないとき）・`04_plans/`・`05_evals/`・`06_handoff/` | 書かない |
+| 管理しない（参照のみ） | `00_references/` の中身。秘匿の資料・個人情報を含む資料を置く。人が置くのはよい。Claude は更新しない | `00_references/*` と `!00_references/README.md`（README だけ追跡する） |
+| 管理しない（作業用） | `.work/`（作業用コピー、試しの出力、上書き前の写しなど） | `.work/` |
+| 別のリポジトリで管理 | `03_outputs/<名前>/`（中に `.git` があるもの） | 1 つずつ足す（`doctor.py` が点検する） |
 
 セットアップや作業の途中で作られるもの（ひな形は `_templates/_<ファイル名>`）：
 

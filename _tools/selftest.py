@@ -482,8 +482,10 @@ def t_adopt(tmp):
     ok("build/" not in gi and "*.mp4" not in gi and "build/" in r.stdout, ".gitignore に汎用の行（build/ など）は足さず、表示だけする")
     for f in ("CLAUDE.template.md", "HISTORY.md", "_tools/setup.py", "_templates/_PLAYBOOK.md",
               ".claude/skills/milestone/SKILL.md", ".claude/agents/reviewer.md", ".claude/settings.template.json",
-              "04_plans/README.md", "_examples/hearing/questions.json"):
+              "04_plans/README.md", "_examples/hearing/questions.json",
+              "00_references/README.md", "01_docs/README.md", "03_outputs/README.md"):
         ok((tgt / f).exists(), f"{f} を置く")
+    ok("00_references/*" in gi and "!00_references/README.md" in gi, ".gitignore に 00_references/ の中身を無視する 2 行を足す")
     ok(not (tgt / "04_logs").exists(), "04_logs/ は置かない（この版では使わない）")
     ok("足りないもの" in r.stdout, "既存の settings.json に足りない権限を表示する")
     for f in (".claude/hooks/session_start.py", ".claude/hooks/record_prompt.py", ".claude/hooks/check_record.py",
@@ -1675,8 +1677,68 @@ def t_migrate(tmp):
     ok(ca.returncode != 0 and "## Q. x" not in closed_talk.read_text(encoding="utf-8"), "conv add：締めた計画の記録には書き足さない")
 
 
+# 基準 524a494 の .gitignore の末尾にあった節（0x_ のフォルダを丸ごと無視する）。合格条件 5 の負例に使う
+OLD_LOCAL_BLOCK = "\n# local settings\n00_references/\n01_docs/\n02_conversations/\n03_outputs/\n04_logs/\n05_evals/\n06_handoff/\n"
+ZONE_MANAGED = ("01_docs", "02_conversations", "03_outputs", "04_plans", "05_evals", "06_handoff")
+
+
+def zone_tracking(d, gitignore_text):
+    """d に .gitignore と 0x_ の README・試しのファイルを置き、git add -A の後に追跡されたパスの集合を返す。"""
+    d.mkdir(parents=True)
+    (d / ".gitignore").write_text(gitignore_text, encoding="utf-8")
+    for f in (*ZONE_MANAGED, "00_references"):
+        (d / f).mkdir()
+        shutil.copy2(ROOT / f / "README.md", d / f / "README.md")
+        (d / f / "trial.md").write_text("試し\n", encoding="utf-8")
+    (d / ".work").mkdir()
+    (d / ".work" / "trial.md").write_text("試し\n", encoding="utf-8")
+    git(d, "init", "-q")
+    git(d, "add", "-A")
+    return set(git(d, "ls-files").stdout.split())
+
+
+def zones_ok(tracked):
+    return (all(f"{f}/trial.md" in tracked for f in ZONE_MANAGED) and "00_references/README.md" in tracked
+            and "00_references/trial.md" not in tracked and ".work/trial.md" not in tracked)
+
+
+def t_gitzones(tmp):
+    """git の管理の 3 区分（SPEC の A2、合格条件 5 の追跡の部分）と、秘匿の資料の置き場（D11）。"""
+    print("gitzones：.gitignore の 3 区分")
+    gi = (ROOT / ".gitignore").read_text(encoding="utf-8")
+    tr = zone_tracking(tmp / "now", gi)
+    ok(zones_ok(tr), f"01_docs・02_conversations・03_outputs・04_plans・05_evals・06_handoff と 00_references/README.md は追跡され、"
+                     f"00_references/ の中身と .work/ は追跡されない {sorted(tr)}")
+    ok(not zones_ok(zone_tracking(tmp / "old", gi + OLD_LOCAL_BLOCK)), "負例：基準の「local settings」の節を戻すと、この検査は落ちる")
+    ok(not zones_ok(zone_tracking(tmp / "noref", gi.replace("00_references/*", ""))), "負例：00_references/* の行がないと、この検査は落ちる")
+
+    print("gitzones：秘匿の資料は 00_references/ に置く（D11）")
+    for f in ("HISTORY.md", "CLAUDE.md", "01_docs/README.md", "00_references/README.md"):
+        t = (ROOT / f).read_text(encoding="utf-8")
+        ok(any("00_references" in l and "秘匿" in l for l in t.splitlines()), f"{f} に、秘匿の資料は 00_references/ に置くと書かれている")
+    for f in ("README.md", "00_references/README.md", "01_docs/README.md"):
+        t = (ROOT / f).read_text(encoding="utf-8")
+        ok(all(w in t for w in ("管理する", "管理しない", ".work/", "00_references/")), f"{f} に 3 区分の表がある")
+    for f in ZONE_MANAGED:
+        ok("git で管理する" in (ROOT / f / "README.md").read_text(encoding="utf-8"), f"{f}/README.md に区分（git で管理する）が書かれている")
+
+    print("gitzones：doctor は 00_references/ の中身の追跡を NG にする")
+    d = tmp / "doc"
+    zone_tracking(d, gi)
+    for f in ("_tools", "_templates", "_examples"):
+        shutil.copytree(ROOT / f, d / f, ignore=shutil.ignore_patterns("__pycache__", "answers"))
+    mark = "00_references/ の中身を git で追跡していない"
+    out = run(d / "_tools" / "doctor.py", "--root", d).stdout
+    ok(f"OK  {mark}" in out, "追跡していなければ OK")
+    git(d, "add", "-f", "00_references/trial.md")
+    out = run(d / "_tools" / "doctor.py", "--root", d).stdout
+    ok(f"NG  {mark}" in out and "00_references/trial.md" in out, "中身を追跡すると NG（ファイル名を出す）")
+    ok(all(f"{f}/README.md" in run(d / "_tools" / "doctor.py", "--root", tmp / "none").stdout for f in ("00_references", "01_docs", "03_outputs")),
+       "必須の一覧に 00_references・01_docs・03_outputs の README がある")
+
+
 def main():
-    names = sys.argv[1:] or ["setup", "plans", "checks", "cycle", "migrate", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
+    names = sys.argv[1:] or ["setup", "plans", "checks", "cycle", "migrate", "gitzones", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:

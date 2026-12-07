@@ -4,7 +4,7 @@
 始め方の「後付け」（adopt）で使う。既存のファイルは上書きしない。既定は試し（予定だけ出す）で、--apply で実行する。
 
   置くもの      : _tools/、_templates/、_examples/hearing/、HISTORY.md、.claude/skills/*、.claude/agents/*、.claude/hooks/*、
-                  .claude/publish-allow.txt、02_conversations/・05_evals/・04_plans/・06_handoff/ の README.md
+                  .claude/publish-allow.txt、00_references/・01_docs/・02_conversations/・03_outputs/・04_plans/・05_evals/・06_handoff/ の README.md
   既存があれば  : そのファイル・フォルダは置かない（「既存のまま」と表示する）
   CLAUDE.md     : なければ置く。あれば CLAUDE.template.md として置き、--link のときだけ、既存の CLAUDE.md の末尾に
                   取り込みの 1 行（@CLAUDE.template.md）を足す
@@ -38,7 +38,7 @@ import harvest
 
 ROOT = Path(__file__).resolve().parent.parent
 TREES = ["_tools", "_templates", "_examples/hearing"]
-FILES = ["HISTORY.md", "02_conversations/README.md", "05_evals/README.md", "04_plans/README.md",
+FILES = ["HISTORY.md", "02_conversations/README.md", "05_evals/README.md", "04_plans/README.md", "00_references/README.md", "01_docs/README.md", "03_outputs/README.md",
          "06_handoff/README.md", ".claude/publish-allow.txt"]
 MARK = "# --- claude-project-template-ja ---"
 # 既存のフォルダ・ファイルがテンプレートのものかを見分ける目印（ないときは名前がぶつかっているとみなして止める）
@@ -46,7 +46,8 @@ OWN = {"_tools": "_tools/setup.py", "_templates": "_templates/_SPEC.md",
        "_examples/hearing": "_examples/hearing/questions.json", "HISTORY.md": None}
 # .gitignore に足すのは、仕組みが要る行だけ。ほかの行（build/ など）は、既存の使い方とぶつかりうるので表示だけする
 GI_NEED = [".env", ".env.*", "!.env.example", "secrets/", ".claude/settings.local.json", "CLAUDE.local.md",
-           "__pycache__/", "*.py[cod]", ".playwright-mcp/", "_to_delete/", ".work/", "02_conversations/.pending/"]
+           "__pycache__/", "*.py[cod]", ".playwright-mcp/", "_to_delete/", ".work/", "02_conversations/.pending/",
+           "00_references/*", "!00_references/README.md"]
 SKIP = {"__pycache__", ".DS_Store"}
 
 

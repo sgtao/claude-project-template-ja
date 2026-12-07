@@ -23,7 +23,7 @@ REQUIRED = ["README.md", "CLAUDE.md", "HISTORY.md", ".gitignore", ".claude/setti
             "_tools/conv.py", "_tools/setup.py", "_tools/check_spec.py", "_tools/check_cases.py",
             "_tools/check_skill.py", "_tools/selftest.py", "_tools/cycle.py", "_tools/handoff.py", "_tools/gitignore.py",
             "_tools/common_git.py", "_tools/status.py", "_tools/harvest.py", "_tools/check_publish.py", "_tools/adopt.py",
-            "_tools/plans.py", "04_plans/README.md",
+            "_tools/plans.py", "04_plans/README.md", "00_references/README.md", "01_docs/README.md", "03_outputs/README.md",
             ".claude/hooks/_hooklib.py", ".claude/hooks/session_start.py", ".claude/hooks/record_prompt.py",
             ".claude/hooks/check_record.py", ".claude/hooks/config.json", ".claude/publish-allow.txt",
             "_templates/_gitignore.template", "_templates/gitignore/Python.gitignore",
@@ -187,6 +187,14 @@ def main():
         r = subprocess.run([sys.executable, str(ROOT / "_tools" / "check_spec.py"), *spec_args],
                            capture_output=True, text=True)
         report(r.returncode == 0, "合格条件の点検（check_spec.py）", "python3 _tools/check_spec.py で内容を見る")
+
+    print("git の管理（3 区分。表は README.md）")
+    if (ROOT / ".git").exists():
+        refs = [p for p in cg.tracked_files(ROOT, "00_references") if p != "00_references/README.md"]
+        report(not refs, "00_references/ の中身を git で追跡していない" + (f": {', '.join(refs[:5])}" if refs else ""),
+               "秘匿の資料・個人情報を置く場所なので、git rm --cached <ファイル> で追跡を外す（すでにコミットした分は履歴に残る。消すには承認が要る）")
+    else:
+        print("  --  git のリポジトリではないので、この節は調べない")
 
     print("成果物のリポジトリ")
     output_repo_section(report)
