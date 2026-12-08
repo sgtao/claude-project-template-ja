@@ -118,7 +118,7 @@ git で管理するかは、次の表の区分で決める。秘匿の資料・�
 | 管理する | `01_docs/`・`02_conversations/`・`03_outputs/`（別のリポジトリにしないとき）・`04_plans/`・`05_evals/`・`06_handoff/` | 書かない |
 | 管理しない（参照のみ） | `00_references/` の中身。秘匿の資料・個人情報を含む資料を置く。人が置くのはよい。Claude は更新しない | `00_references/*` と `!00_references/README.md`（README だけ追跡する） |
 | 管理しない（作業用） | `.work/`（作業用コピー、試しの出力、上書き前の写しなど） | `.work/` |
-| 管理しない（取り直せる） | 外から入れたスキルの本体（`.agents/skills/`）と、そこへのリンク。記録の `skills-lock.json` は管理する | `.agents/skills/` と `.claude/skills/find-skills` |
+| 管理しない（取り直せる） | 外から入れたスキルの本体（`.agents/skills/<名前>/`）と、そこへのリンク。記録の `skills-lock.json` は管理する | `.agents/skills/find-skills/` と `.claude/skills/find-skills` |
 | 別のリポジトリで管理 | `03_outputs/<名前>/`（中に `.git` があるもの） | 1 つずつ足す（`doctor.py` が点検する） |
 
 セットアップや作業の途中で作られるもの（ひな形は [`_templates/`](_templates/README.md) にある）：

@@ -21,7 +21,9 @@
    python3 claude-project-template-ja/_tools/adopt.py --target <プロジェクト> --update
    python3 claude-project-template-ja/_tools/adopt.py --target <プロジェクト> --update --apply
    ```
-2. 次のファイルは上書きされません。直していなければテンプレートのもので置き換え、直していれば足された所だけ取り込みます
+2. 次のファイルは上書きされません。直していなければテンプレートのもので置き換え、直していれば足された所だけ取り込みます。
+   `--update` は直していないファイルにも「プロジェクトで直した可能性」と出します。直したかは、0.1.0 の中身と比べて確かめます
+   （テンプレートの親フォルダで `git -C claude-project-template-ja show 0.1.0:<ファイル> | diff - <プロジェクト>/<ファイル>`。何も出なければ直していません）
 
    | ファイル | 足されたもの |
    |---|---|
@@ -39,6 +41,7 @@
    ```bash
    DISABLE_TELEMETRY=1 npx --yes skills@1.10.1 install --frozen-lockfile -a claude-code
    ```
+   - 自分の `skills-lock.json` があるプロジェクトでは、`--update` はそのファイルを変えません。先に、テンプレートの `skills-lock.json` の `find-skills` の項目を書き写します
 4. `python3 _tools/doctor.py` で確かめます
 
 -----

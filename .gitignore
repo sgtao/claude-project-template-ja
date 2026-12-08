@@ -51,6 +51,6 @@ Thumbs.db
 !00_references/README.md
 
 # 外から入れるスキルの本体は同梱しない（記録は skills-lock.json。戻し方は README.md の「始め方」）
-# スキルを足したら、.claude/skills/<名前> の行も足す（本体へのリンクが追跡されるため）
-.agents/skills/
+# 外のスキルを足したら、.agents/skills/<名前>/ と .claude/skills/<名前> の 2 行も足す（このプロジェクトで書いたスキルは管理する）
+.agents/skills/find-skills/
 .claude/skills/find-skills

@@ -30,7 +30,7 @@ Claude Code でこのリポジトリを開くと、スラッシュコマンド�
 
 ### 権限（`.claude/settings.json`）
 - 確認なしで実行：`_tools/` のスクリプト、git の状態の確認、add、commit
-- 毎回確認：`rm`、`git push`、`git reset`、`git rebase`
+- 毎回確認：`rm`、`git push`、`git reset`、`git rebase`、`npx skills`（外のスキルの取得と実行）
 - 読ませない：`.env`、`secrets/`
 
 自分だけの設定は `.claude/settings.local.json` に書く（git には入らない）。

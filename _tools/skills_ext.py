@@ -53,11 +53,11 @@ def offer_install(root, ask=None):
     ask = ask or input
     later = f"後で入れるときは、このフォルダで実行します：{install_command()}"
     try:
-        answer = ask(f"\n{NAME}（スキルを探すスキル）を入れますか？ ネットから取得して実行します [Y/n] ").strip().lower()
+        answer = ask(f"\n{NAME}（スキルを探すスキル）を入れますか？ ネットから取得して実行します [y/N] ").strip().lower()
     except (EOFError, KeyboardInterrupt):
         print(f"\n{NAME} は入れませんでした。{later}")
         return
-    if answer not in ("", "y", "yes", "はい"):
+    if answer not in ("y", "yes", "はい"):
         print(f"{NAME} は入れませんでした。{later}")
         return
     npx = shutil.which("npx")

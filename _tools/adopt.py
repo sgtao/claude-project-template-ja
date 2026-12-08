@@ -52,7 +52,7 @@ OWN = {"_tools": "_tools/setup.py", "_templates": "_templates/_SPEC.md",
 GI_NEED = [".env", ".env.*", "!.env.example", "secrets/", ".claude/settings.local.json", "CLAUDE.local.md",
            "__pycache__/", "*.py[cod]", ".playwright-mcp/", ".work/",
            "00_references/*", "!00_references/README.md",
-           ".agents/skills/", ".claude/skills/find-skills"]
+           ".agents/skills/find-skills/", ".claude/skills/find-skills"]
 SKIP = {"__pycache__", ".DS_Store"}
 
 

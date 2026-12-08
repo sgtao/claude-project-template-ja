@@ -2045,9 +2045,11 @@ def t_external(tmp):
         return r, (lg.read_text(encoding="utf-8").splitlines() if lg.exists() else None)
 
     o = template_copy_dir(tmp, "o")
-    r, called = offer(o, "", bin_name="b1")
-    ok(r.returncode == 0 and "[Y/n]" in r.stdout and called is not None and Path(called[0]).resolve() == o.resolve() and called[1] == "1" and called[2:] == FS_ARGS,
-       f"Enter（はい）で、プロジェクトのフォルダから固定した版を、利用状況の送信を止めて実行する {called} {r.stderr.strip()[-80:]!r}")
+    r, called = offer(o, "", bin_name="b0")
+    ok(r.returncode == 0 and "[y/N]" in r.stdout and called is None and " ".join(FS_ARGS) in r.stdout, "Enter だけ（既定はいいえ）では実行せず、コマンドを示す")
+    r, called = offer(o, "y", bin_name="b1")
+    ok(r.returncode == 0 and called is not None and Path(called[0]).resolve() == o.resolve() and called[1] == "1" and called[2:] == FS_ARGS,
+       f"y で、プロジェクトのフォルダから固定した版を、利用状況の送信を止めて実行する {called} {r.stderr.strip()[-80:]!r}")
     r, called = offer(o, "n", bin_name="b2")
     ok(r.returncode == 0 and called is None and " ".join(FS_ARGS) in r.stdout, "n なら実行せず、後で入れるコマンドを示す")
     r, called = offer(o, "EOF", bin_name="b3")
@@ -2056,13 +2058,13 @@ def t_external(tmp):
     ok(r.returncode == 0 and called is not None and "失敗" in r.stdout and " ".join(FS_ARGS) in r.stdout, "npx が失敗しても止めず、コマンドを示す")
     put_skill(o / ".claude" / "skills")
     r, called = offer(o, "y", bin_name="b5")
-    ok(r.returncode == 0 and called is None and "[Y/n]" not in r.stdout, "入っていれば聞かない")
+    ok(r.returncode == 0 and called is None and "[y/N]" not in r.stdout, "入っていれば聞かない")
     i = template_copy_dir(tmp, "i")
     log2 = fake_npx(tmp / "b6")
     src = ("import sys, json, builtins; sys.path.insert(0, '_tools'); import setup\n"
            "a = json.load(open('_examples/answers/browser-game.json', encoding='utf-8'))\n"
            "setup.ask = lambda q: a.get(q['key'], '')\n"
-           "builtins.input = lambda q='': (print(q), '')[1]\n"
+           "builtins.input = lambda q='': (print(q), 'y' if 'find-skills' in q else '')[1]\n"
            "sys.argv = ['setup.py']; setup.main()\n")
     r = sh(i, "-c", src, extra={"PATH": f"{tmp / 'b6'}{os.pathsep}/usr/bin{os.pathsep}/bin", "GITIGNORE_OFFLINE": "1"})
     ok(r.returncode == 0 and log2.exists() and "find-skills" in r.stdout, f"端末で答えるセットアップは、最後に聞いて実行する {r.stderr.strip()[-100:]!r}")
@@ -2096,7 +2098,12 @@ def t_external(tmp):
     r = run(z / "_tools" / "adopt.py", "--target", to, "--apply")
     ok(r.returncode == 0 and (to / ".claude" / "skills" / "cpt-go").is_dir() and not os.path.lexists(to / ".claude" / "skills" / "find-skills"), "adopt は、テンプレートに入っている外のスキルを配らない")
     gi = (to / ".gitignore").read_text(encoding="utf-8").splitlines()
-    ok(".agents/skills/" in gi and ".claude/skills/find-skills" in gi, "adopt が置く .gitignore にも、同じ 2 行がある")
+    ok(".agents/skills/find-skills/" in gi and ".claude/skills/find-skills" in gi, "adopt が置く .gitignore にも、同じ 2 行がある")
+    team = git_repo(tmp / "team", {".agents/skills/team-skill/SKILL.md": "a\n"})
+    r = run(z / "_tools" / "adopt.py", "--target", team, "--apply")
+    (team / ".agents" / "skills" / "team-skill" / "extra.md").write_text("x\n", encoding="utf-8")
+    own = git(team, "check-ignore", "-q", ".agents/skills/team-skill/extra.md").returncode
+    ok(r.returncode == 0 and own == 1, f"後付けで、もとからある .agents/skills のスキルは無視しない（check-ignore {own}）")
 
     print("external：cpt-grill-me")
     g = ROOT / ".claude" / "skills" / "cpt-grill-me"
@@ -2210,10 +2217,164 @@ def t_summary(tmp):
     r = sh(c, "_tools/summary.py")
     ok(r.returncode == 0 and not summary_gaps(r.stdout) and "読めない" in r.stdout, "PROGRESS.md と DECISIONS.md が読めなくても止まらない")
 
+    print("summary：外に出してはいけないものを伏せる")
+    h = template_copy_dir(tmp, "mask")
+    sh(h, "_tools/setup.py", "--answers", "_examples/answers/browser-game.json")
+    fresh = sh(h, "_tools/summary.py").stdout
+    ok("[要記入:" not in fresh and "3 件（うち未記入 3 件）" in fresh, "未記入の合格条件はそう数え、ひな形の例文は出さない")
+    git_repo(h)
+    hp = pdir(h)
+    hs = hp / "SPEC.md"
+    orig = hs.read_text(encoding="utf-8")
+    key = "sk" + "-ant-" + "A" * 24
+    users, home_ = "/Us" + "ers/taro", "/ho" + "me/hanako"  # 公開前の検査に当たらないように組み立てる
+    secret = (f"資料は {users}/client-A/mitsumori.xlsx と 00_references/kokyaku.pdf、鍵は {key}\n"
+              "`00_references/kokyaku keiyaku.pdf` と ~/memo/uchiwa.md と .work/draft-x.md と taro@example.com\n"
+              "<!-- 内部メモ\nNAIBU\n-->\n置き場は 00_references/ です\n")
+    hs.write_text(orig.replace("## 目的\n", "## 目的\n" + secret, 1), encoding="utf-8")
+    hd = h / "DECISIONS.md"
+    dtext = hd.read_text(encoding="utf-8")
+
+    def put_decisions(rows):
+        t = dtext.replace("\n## 学び", "\n" + rows + "\n## 学び", 1)
+        hd.write_text(re.sub(r"\n\n+(\| 2026-)", r"\n\1", t), encoding="utf-8")
+
+    put_decisions(f"| 2026-03-03 | 新しい決定 NEWEST | `a|b` で区切る PIPE | x |\n| 2026-01-01 | 古い決定 OLDEST | {home_}/key.pem を使う | x |\n")
+    pg = hp / "PROGRESS.md"
+    pgo = pg.read_text(encoding="utf-8")
+    pg.write_text(pgo.replace("|---|---|---|---|\n", f"|---|---|---|---|\n| 承認 | {users}/keys/prod.pem の利用 | 2026-01-02 | 会話 |\n\n補足\n\n| 名前 | 値 |\n|---|---|\n| SECOND | x |\n", 1), encoding="utf-8")
+    lk = h / "skills-lock.json"
+    j = json.loads(lk.read_text(encoding="utf-8"))
+    j["skills"]["local-skill"] = {"source": f"{users}/skills/local"}
+    lk.write_text(json.dumps(j), encoding="utf-8")
+    r = sh(h, "_tools/summary.py")
+    leaked = [w for w in ("taro", "hanako", "mitsumori", "kokyaku", "keiyaku", "uchiwa", "draft-x", "example.com", key[:12], "NAIBU", "-->") if w in r.stdout]
+    ok(r.returncode == 0 and not leaked and "（伏せ字）" in r.stdout and "置き場は 00_references/ です" in r.stdout,
+       f"絶対パス、00_references/・.work/ の下、メール、鍵、HTML コメントは出さない {leaked}")
+    sec = {k: "\n".join(v) for k, v in summary_sections(r.stdout).items()}
+    dd = sec.get("決定事項", "")
+    ok("`a|b` で区切る PIPE" in dd and dd.find("NEWEST") < dd.find("OLDEST"), f"決定は日付の新しい順。` の中の | で切らない {dd!r}")
+    ok("1 件" in sec.get("待ち", "") and "SECOND" not in sec.get("待ち", ""), f"待ちは最初の表だけを数える {sec.get('待ち')!r}")
+    pg.write_text(pgo, encoding="utf-8")
+    hd.write_text(dtext.replace("## 決定\n", "## 決定事項\n\n- 箇条書きの決定\n\n## 旧\n", 1), encoding="utf-8")
+    dd = "\n".join(summary_sections(sh(h, "_tools/summary.py").stdout).get("決定事項", []))
+    ok("数えられない" in dd, f"表のない決定の節を「0 件」にしない {dd!r}")
+    hd.write_text(dtext, encoding="utf-8")
+
+    print("summary：仕様の書き方が違うとき")
+
+    def now_with(heading, body):
+        t = re.sub(rf"(?ms)^(## {heading}[^\n]*\n).*?(?=^## )", lambda m: m.group(1) + body + "\n", orig, count=1)
+        hs.write_text(t, encoding="utf-8")
+        return "\n".join(summary_sections(sh(h, "_tools/summary.py").stdout).get("今の計画の合格条件とマイルストーン", []))
+
+    for label, body, want in [("表", "| # | 条件 |\n|---|---|\n| 1 | ZA |\n| 2 | ZB |\n", "合格条件：2 件"), ("箇条書き", "- ZA\n- ZB\n", "合格条件：2 件"),
+                              ("1) の番号", "1) ZA\n2) ZB\n", "合格条件：2 件"), ("文章", "ZA と ZB を満たす\n", "数えられない")]:
+        o_ = now_with("合格条件", body)
+        ok(want in o_ and "ZA" in o_ and "ZB" in o_, f"合格条件が{label}でも、中身を出す {o_[:200]!r}")
+    long = "長" * 220 + "（確認：TAIL）"
+    o_ = now_with("合格条件", f"1. 起動する（確認：\n   WRAP が 0）\n   - (a) SUB\n2. {long}\n")
+    ok("合格条件：2 件" in o_ and "WRAP" in o_ and "SUB" in o_ and "TAIL" in o_, "折り返し、下位の項目、長い行を切り落とさない")
+    hs.write_text(orig.replace("## 合格条件", "## 合格条件の変更の記録\n1. OLDCRIT\n\n## 合格条件", 1), encoding="utf-8")
+    o_ = sh(h, "_tools/summary.py").stdout
+    ok("OLDCRIT" not in o_ and "3 件（うち未記入 3 件）" in o_, "「合格条件の変更の記録」の節を、合格条件にしない")
+    o_ = now_with("マイルストーン", "### M1\nZMILE\n")
+    ok("ZMILE" in o_ and "マイルストーン：0 件" not in o_, "マイルストーンが表でなくても、中身を出す")
+    hs.write_text(orig, encoding="utf-8")
+
+    print("summary：無視している場所のリポジトリと、崩れた計画の表")
+    (h / ".gitignore").write_text((h / ".gitignore").read_text(encoding="utf-8") + "tmp/\n", encoding="utf-8")
+    for d_ in ("secrets/customer-A", "tmp/client-Acme", ".claude/worktrees/feature-x", "03_outputs/app"):
+        git_repo(h / d_, {"a.txt": "a\n"})
+    o_ = sh(h, "_tools/summary.py").stdout
+    ok("customer-A" not in o_ and "client-Acme" not in o_ and "feature-x" not in o_ and "03_outputs/app" in o_ and "名前は出さない" in o_,
+       "無視している場所のリポジトリは名前を出さず数だけ。03_outputs/ の成果物は出す")
+    idx = h / "04_plans" / "README.md"
+    it = idx.read_text(encoding="utf-8")
+    row = next(l for l in it.splitlines() if l.startswith("|") and hp.name in l)
+    for label, bad in [("列が崩れた行", row + " A | B |"), ("決まりにない状態", row.replace("進行中", "作業中"))]:
+        idx.write_text(it.replace(row, bad), encoding="utf-8")
+        r = sh(h, "_tools/summary.py")
+        ok(r.returncode == 0 and "計画がない（" not in r.stdout and "doctor.py" in r.stdout and "次は /cpt-next-cycle" not in r.stdout,
+           f"{label}：セットアップ前や締めた後と言わず、doctor.py を案内する")
+    idx.write_text(it, encoding="utf-8")
+
+    print("summary：伏せ字の抜けと伏せすぎ")
+    sys.path.insert(0, str(TOOLS))
+    import status as st
+    import summary as sm
+    u = "/Us" + "ers/"
+    leaks = [("00_references/見積書（株式会社ABC）.pdf", "ABC"), ("00_references/顧客A 契約書.pdf", "契約書"), ("00_references/株式会社ABC、第2版.pdf", "第2版"),
+             ("00_references/「ABC社」提案.pdf", "ABC"), ("00_references\\顧客A.pdf", "顧客A"), ("00_References/顧客A.pdf", "顧客A"), ("00_references/**/顧客A.pdf", "顧客A"),
+             ("00_references/README.md-顧客A版.pdf", "顧客A"), (u + "taro/顧客A（旧）/契約.pdf", "契約"), (u + "Taro Yamada/proj/a.txt", "Yamada"),
+             ("file://" + u + "taro/clientA/x.md", "clientA"), ("path:" + u + "taro/proj", "taro"), ("PATH=/usr/bin:" + u + "taro/bin", "taro"),
+             ("C:/Us" + "ers/taro/Documents/a.xlsx", "taro"), ("\\\\fileserver\\share\\顧客A\\見積.xlsx", "顧客A"), ("/data/clients/acme/x.csv", "acme"),
+             ("/workspaces/acme-internal/src", "acme"), ("~taro/work/a", "taro"), ("<!-- 顧客は ABC 社。単価 100 万", "ABC"),
+             ("postgres://admin:S3cretPass@10.0.0.5/db", "S3cret"), ("sk-" + "A" * 30, "AAAAAAAA"), ("AI" + "za" + "B" * 35, "BBBBBBBB"),
+             ("xo" + "xp-" + "1" * 30, "11111111"), ("gl" + "pat-" + "C" * 20, "CCCCCCCC"), ("password: hunter2", "hunter2"),
+             ("-----BEGIN " + "PRIVATE KEY-----\nMIIEBODY\n-----END " + "PRIVATE KEY-----", "MIIEBODY")]
+    bad_ = [t for t, w in leaks if w in sm.clean(t)]
+    ok(not bad_, f"よくある形のパス、名前、鍵は残らない {bad_}")
+    stuck = [t for t, w in leaks if any(w in sm.clean(pre + t) for pre in ("元データは", "出力先：", "サーバーの", "「", "（"))]
+    ok(not stuck, f"直前が日本語でも残らない {stuck}")
+    pw = "Abc12345" + "xyz"
+    said = [f"APIキー：{pw}", f"パスワードは {pw}", f"パスワードは「{pw}」", f'"password": "{pw}"', f"APIトークン={pw}", f"PW: {pw}"]
+    stay = [t for t in said if pw in sm.clean(t)]
+    ok(not stay, f"日本語でふつうに書く鍵とパスワードは残らない {stay}")
+    head_ = "本文は `-----BEGIN " + "PRIVATE KEY` の行を探す\n次の行\n"
+    ok("次の行" in sm.clean(head_) and sm.clean("「<!--」は書かない\n本文1\n<!-- x -->\n本文2") == "「<!--」は書かない\n本文1\n\n本文2"
+       and sm.clean("~~~\n<!--\n~~~\n本文\n-->\n") == "~~~\n<!--\n~~~\n本文\n-->\n" and "NAIBU" not in sm.clean("目的 <!-- メモ\nNAIBU\n-->"),
+       "鍵の見出しや <!-- の話をしても本文を消さず、本物のコメントは出さない")
+    keep = ["パスワードは .env に置く", "token は git に入れない", "置き場は 00_references/ です", "`00_references/*` を無視する", "00_references/README.md を読む", "GET /home/ で 200、/var/ は 404", "icon@2x.png",
+            "https://example.com/home/page", "03_outputs/app/main.py", "token の扱いを決めた", "10:30 に A/B を比べる", "`<!--` を出力に残さない", "`~/.claude/skills` にもないときだけ出す"]
+    keep.append("成功率は約~1/3の想定")
+    got = sm.clean("結果は.work/log.txt に出し、30 件すべて合格すること（確認：check.py）")
+    ok(got == "結果は.work/（伏せ字） に出し、30 件すべて合格すること（確認：check.py）", f".work/ は名前だけを伏せ、後ろの条件を消さない {got!r}")
+    changed = [t for t in keep if sm.clean(t) != t]
+    ok(not changed, f"出してよい文は変えない {changed}")
+    two = "a `<!--` を残さない\nb 残る\nc 残る\nd `-->` も残さない\n"
+    ok(sm.clean(two) == two and sm.clean("x\n```\n<!--\n```\ny\n<!-- z -->\n") == "x\n```\n<!--\n```\ny\n\n", "` やコードブロックの中の <!-- で、本文を消さない")
+    ok("ABC" not in sm.clip("ゲーム <!-- 依頼元は ABC 社 --> です"), "計画の表の説明のコメントも出さない")
+
+    print("summary：節の選び方と件数、表の読み方")
+    crit = lambda t: "\n".join(sm.criteria(t))
+    for label, text, want, no in [
+        ("記録の節が先", "## 合格条件を変えた記録\n- OLD\n## 合格条件と確認方法\n1. NEW\n", "NEW", "OLD"),
+        ("変更履歴の節が先", "## 合格条件 変更履歴\n- OLD\n## 合格条件と確認方法\n1. NEW\n", "NEW", "OLD"),
+        ("前の版の節が先", "## 前の版の合格条件\n1. OLD\n## 今回の合格条件\n1. NEW\n", "NEW", "OLD"),
+        ("コードの中の ##", "## 合格条件\n1. A\n```\n## 見出し\n```\n2. B\n3. C\n", "合格条件：3 件", None),
+        ("注記の箇条書きと表", "## 合格条件\n- 注記\n| # | 条件 |\n|---|---|\n| 1 | A |\n| 2 | B |\n| 3 | C |\n", "合格条件：3 件", None),
+        ("番号と字下げなしの確認", "## 合格条件\n1. A\n- 確認：x\n2. B\n- 確認：y\n", "合格条件：2 件", None)]:
+        got = crit(text)
+        ok(want in got and (no is None or no not in got), f"{label} {got[:100]!r}")
+    for head in ("## このサイクルのマイルストーン", "## 4. 実装のマイルストーン"):
+        got = "\n".join(sm.milestones(head + "\n| # | 内容 | 状態 |\n|---|---|---|\n| M1 | ZM | 済 |\n"))
+        ok("ZM" in got and "1 件" in got, f"{head} も読む {got!r}")
+    dr = tmp / "dec"
+    dr.mkdir()
+    rows = "".join(f"| 2026-11-0{i} | D{i} | r | x |\n" for i in range(1, 7)) + "| 2026/12/09 | SLASH | r | x |\n| 12/10 | SHORT | r | x |\n"
+    (dr / "DECISIONS.md").write_text("## 決定\n| 日付 | 決定 | 理由 | 記録 |\n|---|---|---|---|\n" + rows, encoding="utf-8")
+    got = "\n".join(sm.decisions(dr, None))
+    ok("SLASH" in got and "SHORT" in got, f"日付の書き方が混じっても、足した決定が落ちない {got!r}")
+    wr = st.wait_rows("## 待ち\n| 種類 | 内容 |\n|---|---|\n| 承認 | A |\n| 判断 | B |\n\n| 種類 | 意味 |\n|---|---|\n| 承認 | x |\n")
+    ok([r_[1] for r_ in wr] == ["A", "B"], f"凡例の表があっても、待ちの行を消さない {wr}")
+    wr = st.wait_rows("## 待ち\n| いつから | 内容 |\n|---|---|\n| — | なし |\n")
+    ok(wr == [], f"見出しが「種類」でない表と、「なし」の行は数えない {wr}")
+    wr = st.wait_rows("## 待ち\n| いつから | 内容 |\n|---|---|\n| 2026-01-01 | E |\n")
+    ok(wr == [["2026-01-01", "E"]], f"見出しが「種類」でない表の行は数える {wr}")
+    head2 = "## 待ち\n| 種類 | 意味 |\n|---|---|\n| 承認 | x |\n\n| 種類 | 内容 | いつから | どこに |\n|---|---|---|---|\n| 承認 | A | d | w |\n"
+    wr = st.wait_rows(head2 + "### 追加\n| 種類 | 内容 |\n|---|---|\n| 判断 | B |\n")
+    ok([r_[1] for r_ in wr] == ["A", "B"], f"上に凡例の表があっても、下に待ちの表が続いても、待ちの行を数える {wr}")
+    wr = st.wait_rows("## 待ち\n| 種類 | 内容 |\n|---|---|\n| 承認 | A |\n| -- | |\n")
+    ok([r_[1] for r_ in wr] == ["A"], f"| -- | の行で、直前の待ちを消さない {wr}")
+    ok(sm.table(["| M1 | ` の扱いを直す | 完了 |"]) == [["M1", "` の扱いを直す", "完了"]], "閉じていない ` があっても列を分ける")
+
     print("summary：/cpt-summary のスキル")
     sp = ROOT / ".claude" / "skills" / "cpt-summary" / "SKILL.md"
     s = sp.read_text(encoding="utf-8") if sp.is_file() else ""
     ok("_tools/summary.py" in s and "SUMMARY.md" in s and "上書き" in s and "00_references" in s, "summary.py を使い、SUMMARY.md を上書きし、秘匿の資料を書かないと決めている")
+    ok("（伏せ字）" in s and "手で直さず" not in s, "貼る前に読み、残っていれば伏せると決めている")
+    ok("渡す前に、利用者が読む" in s, "外に渡す前に利用者が読むと決めている")
 
 
 def t_rule(tmp):

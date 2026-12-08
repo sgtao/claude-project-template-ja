@@ -103,7 +103,7 @@ def wait_rows(text):
     start = next((i for i, l in enumerate(lines) if re.match(r"^##\s*待ち", l)), None)
     if start is None:
         return []
-    rows = []
+    tables = [(None, [])]  # (見出しのセル, 行)。区切り行の直前の行が、次の表の見出し
     for l in lines[start + 1:]:
         if re.match(r"^##\s", l):
             break
@@ -111,12 +111,16 @@ def wait_rows(text):
         if not t.startswith("|"):
             continue
         cells = [c.strip() for c in t.strip("|").split("|")]
-        if all(re.fullmatch(r":?-{2,}:?", c) or not c for c in cells):
-            continue  # 区切り行、空の行
-        if cells[0] == "種類":
-            continue  # 見出し行
-        rows.append(cells)
-    return rows
+        if all(re.fullmatch(r":?-{2,}:?", c) for c in cells):
+            rows = tables[-1][1]
+            tables.append((rows.pop() if rows else [], []))
+        else:
+            tables[-1][1].append(cells)
+    # 見出しに「内容」がある表を数える（凡例などの別の表を除く）。そういう表がなければ、最初の表
+    named = [rows for head, rows in tables if head and "内容" in head]
+    first = next((rows for head, rows in tables if head is not None), tables[0][1])
+    empty = ("", "—", "-", "--", "なし")
+    return [r for rows in (named or [first]) for r in rows if r[0] != "種類" and not all(c in empty for c in r)]
 
 
 def wait_info(root):
