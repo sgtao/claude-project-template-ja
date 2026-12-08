@@ -16,6 +16,7 @@ Claude Code でこのリポジトリを開くと、スラッシュコマンド�
 | `/cpt-retro` | 履歴から、ルール（`RULE.md`）・合格条件・検査の修正案を作る |
 | `/cpt-help` | 何ができるか、どれを使うかに答える（読むだけ） |
 | `/cpt-grill-me` | 計画や決定を、質問して詰める |
+| `/cpt-summary` | 今の状況を第三者向けにまとめて `SUMMARY.md` に書く |
 
 外から入れるスキルは `skills-lock.json` に記録する。最初から記録されているのは find-skills（`vercel-labs/skills`、MIT）で、入れ方は `README.md` の「始め方」にある。
 

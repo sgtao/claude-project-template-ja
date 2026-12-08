@@ -29,10 +29,10 @@ def locked(root):
         return False
 
 
-def installed(root):
+def installed(root, name=NAME):
     """プロジェクトか利用者のフォルダに入っているか（プラグインで入れたものは分からない）。"""
     bases = [Path(root) / ".claude", Path(root) / ".agents", Path.home() / ".claude"]
-    return any((b / "skills" / NAME / "SKILL.md").is_file() for b in bases)
+    return any((b / "skills" / name / "SKILL.md").is_file() for b in bases)
 
 
 def missing(root):

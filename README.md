@@ -80,6 +80,7 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | 随時 | 一文の依頼を、最初に 1 回だけ聞いて、止まらず実行し、自己評価して直す | `/cpt-go` |
 | 随時 | 履歴からルールを見直す | `/cpt-retro` |
 | 随時 | 何ができるか、どれを使うかを聞く → [使い方の案内](_examples/USAGE-GUIDE.md) | `/cpt-help` |
+| 随時 | 今の状況を、ほかの人にも分かる形にまとめる（`SUMMARY.md`） | `/cpt-summary` |
 
 ## ファイルの地図
 
@@ -100,7 +101,7 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | `06_handoff/` | 引き継ぎメモ（セッションの区切りごと） |
 | `_tools/` | 検査・記録・セットアップのスクリプト（Python の標準ライブラリだけで動く）→ [一覧](_tools/README.md) |
 | `_examples/` | ヒアリングの質問、答えとプロンプトの見本、検査の見本 → [説明](_examples/README.md) |
-| `.claude/skills/` | スキル：`cpt-setup-project`、`cpt-milestone`、`cpt-go`、`cpt-verify`、`cpt-handoff`、`cpt-next-cycle`、`cpt-retro`、`cpt-help`、`cpt-grill-me` |
+| `.claude/skills/` | スキル：`cpt-setup-project`、`cpt-milestone`、`cpt-go`、`cpt-verify`、`cpt-handoff`、`cpt-next-cycle`、`cpt-retro`、`cpt-help`、`cpt-grill-me`、`cpt-summary` |
 | `skills-lock.json` | 外から入れるスキルの記録（find-skills。本体は同梱しない） |
 | `.claude/agents/` | サブエージェント：`reviewer`（Opus、審査）、`implementer`（Sonnet、実装） |
 | `.claude/settings.json` | 権限とフックの初期設定 |

@@ -1845,7 +1845,7 @@ def t_names(tmp):
 
 # 旧いスキル名（SPEC の A3）。検査の式に文字がそのまま出ないよう、分けて書く
 OLD_SKILLS = ["setup-" + "project", "mile" + "stone", "g" + "o", "ver" + "ify", "hand" + "off", "next-" + "cycle", "ret" + "ro"]
-SKILL_NAMES = ["cpt-" + n for n in OLD_SKILLS] + ["cpt-help", "cpt-grill-me"]
+SKILL_NAMES = ["cpt-" + n for n in OLD_SKILLS] + ["cpt-help", "cpt-grill-me", "cpt-summary"]
 OLD_ALT = "(?:" + "|".join(OLD_SKILLS) + ")"
 SKILL_SEARCHES = [r"(^|[^A-Za-z0-9_./-])/" + OLD_ALT + r"([^a-z0-9-]|$)", r"skills/" + OLD_ALT + r"/",
                   "`" + OLD_ALT + "`", r"^name: " + OLD_ALT + r"$"]
@@ -1949,6 +1949,8 @@ def t_guide(tmp):
     names = {x.strip() for x in (deny[0] if deny else "").split(",")}
     ok({"Bash", "Write", "Edit"} <= names, f"disallowed-tools で Bash・Write・Edit を外している（allowed-tools は制限にならないため） {deny}")
     ok("USAGE-GUIDE.md" in h and "status.py" in h, "案内の読み先と、現状を聞かれたときの回し先（status.py）が書かれている")
+    now = [l for l in h.splitlines() if "今どうなってる" in l and l.startswith("-")]
+    ok(len(now) == 1 and "/cpt-summary" in now[0], f"「今どうなってる？」の回し先は /cpt-summary {now}")
 
 
 FS_ARGS = ["--yes", "skills@1.10.1", "install", "--frozen-lockfile", "-a", "claude-code"]
@@ -2107,6 +2109,113 @@ def t_external(tmp):
         ok("/cpt-grill-me" in (ROOT / ".claude" / "skills" / n / "SKILL.md").read_text(encoding="utf-8"), f"{n} から /cpt-grill-me を案内する")
 
 
+SUMMARY_HEADS = ["目的", "計画の一覧と状態", "今の計画の合格条件とマイルストーン", "決定事項", "スキルと外部スキル", "git の状態", "待ち"]
+
+
+def summary_sections(text):
+    """summary.py の出力を、## の見出しごとの中身（空でない行）に分ける。"""
+    out, cur = {}, None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            cur = line[3:].strip()
+            out[cur] = []
+        elif cur is not None and line.strip():
+            out[cur].append(line)
+    return out
+
+
+def summary_gaps(text):
+    """7 つの節のうち、ないか、中身が 1 行もないもの。"""
+    sec = summary_sections(text)
+    return [h for h in SUMMARY_HEADS if not sec.get(h)]
+
+
+def t_summary(tmp):
+    """状況のまとめ summary.py と /cpt-summary（SPEC の A7、合格条件 8）。"""
+    home = tmp / "home"
+    home.mkdir()
+    env = {**os.environ, "HOME": str(home)}
+
+    def sh(d, *args):
+        return subprocess.run([sys.executable, *map(str, args)], cwd=d, env=env, input="", capture_output=True, text=True)
+
+    print("summary：セットアップ前")
+    c = template_copy_dir(tmp, "c")
+    r = sh(c, "_tools/summary.py")
+    ok(r.returncode == 0 and "計画がない" in r.stdout and len(r.stdout.strip().splitlines()) == 1, f"終了コード 0 で「計画がない」の 1 行 {r.stdout.strip()[:80]!r} {r.stderr.strip()[-80:]!r}")
+
+    print("summary：セットアップ直後")
+    r = sh(c, "_tools/setup.py", "--answers", "_examples/answers/browser-game.json")
+    ok(r.returncode == 0, f"試しのコピーを setup する {r.stderr.strip()[-80:]!r}")
+    git_repo(c)
+    r = sh(c, "_tools/summary.py")
+    ok(r.returncode == 0 and not summary_gaps(r.stdout), f"7 つの節がすべて出て、各節に 1 行以上ある（欠け {summary_gaps(r.stdout)}） {r.stderr.strip()[-80:]!r}")
+    heads = list(summary_sections(r.stdout))
+    ok(heads == SUMMARY_HEADS, f"節の名前と順番が決まっている {heads}")
+    ok(summary_gaps(r.stdout.replace("## 待ち", "## ほか")) == ["待ち"] and summary_gaps("## 目的\n\n## 待ち\nx\n")[0] == "目的", "負例：節がない・中身がないのを見つける")
+    sec = summary_sections(r.stdout)
+    ok(any("0 件" in l for l in sec.get("決定事項", [])) and any("0 件" in l for l in sec.get("待ち", [])), "決定と待ちがないときは「0 件」（見本の行は数えない）")
+    ok(any("find-skills" in l and "入っていない" in l for l in sec.get("スキルと外部スキル", [])) and any("cpt-summary" in l for l in sec.get("スキルと外部スキル", [])),
+       "スキルの一覧と、記録にある外部スキルが入っているかを出す")
+
+    print("summary：中身があるとき")
+    pf = pdir(c)
+    spec = pf / "SPEC.md"
+    text = spec.read_text(encoding="utf-8")
+    text = text.replace("1. [要記入: 合格条件。例", "1. 目印の合格条件 CRIT [要記入: 例", 1).replace("| M2 | [要記入] | [要記入] | 未着手 |", "| M2 | 目印の作業 MILE | 検査 | 済 |")
+    spec.write_text(text, encoding="utf-8")
+    dec = c / "DECISIONS.md"
+    rows = "".join(f"| 2026-01-0{i} | 目印の決定 D{i} | 理由 | x |\n" for i in range(1, 8))
+    d = dec.read_text(encoding="utf-8").replace("\n## 学び", rows + "\n## 学び", 1)
+    d = re.sub(r"\n\n(\| 2026-01-01 )", r"\n\1", d)
+    dec.write_text(d, encoding="utf-8")
+    pg = pf / "PROGRESS.md"
+    pg.write_text(pg.read_text(encoding="utf-8").replace("|---|---|---|---|\n", "|---|---|---|---|\n| 承認 | 目印の待ち WAIT | 2026-01-02 | 会話 |\n", 1), encoding="utf-8")
+    git_repo(c / "03_outputs" / "app", {"a.txt": "a\n"})
+    git_repo(c / "00_references" / "secret-repo", {"a.txt": "a\n"})
+    git_repo(c / ".work" / "scratch-repo", {"a.txt": "a\n"})
+    git_repo(c / "vendor" / "lib", {"a.txt": "a\n"})
+    r = sh(c, "_tools/summary.py")
+    sec = {k: "\n".join(v) for k, v in summary_sections(r.stdout).items()}
+    now = sec.get("今の計画の合格条件とマイルストーン", "")
+    ok("CRIT" in now and "MILE" in now and "済" in now and "M1" in now and "次の一手" in now, "合格条件、マイルストーンの状態、現在地を出す")
+    dd = sec.get("決定事項", "")
+    ok("7 件" in dd and "D7" in dd and "D3" in dd and "D2" not in dd and dd.index("D7") < dd.index("D3"), f"決定は件数と、新しい順の 5 件 {dd.splitlines()[:2]}")
+    ok("1 件" in sec.get("待ち", "") and "WAIT" in sec.get("待ち", ""), "待ちの件数と中身を出す")
+    g = sec.get("git の状態", "")
+    ok("ブランチ" in g and "未コミット" in g and "03_outputs/app" in g and "vendor/lib" in g, f"ブランチ、未コミット、別のリポジトリを出す {g!r}")
+    ok("secret-repo" not in r.stdout and "scratch-repo" not in r.stdout, "00_references/ と .work/ の中の名前は出さない")
+    ok(str(c) not in r.stdout and str(c.resolve()) not in r.stdout, "絶対パスは出さない")
+    snap = lambda: sorted((p.relative_to(c).as_posix(), p.read_bytes()) for p in c.rglob("*") if p.is_file() and ".git" not in p.parts and "__pycache__" not in p.parts)
+    before = snap()
+    sh(c, "_tools/summary.py")
+    ok(before == snap(), "読むだけ（ファイルを変えない）")
+
+    print("summary：締めた後と、承認待ちの計画")
+    r1 = sh(c, "_tools/cycle.py", "close", "--apply")
+    r = sh(c, "_tools/summary.py")
+    ok(r1.returncode == 0 and r.returncode == 0 and not summary_gaps(r.stdout) and "締め" in r.stdout and "計画がない" not in r.stdout,
+       f"すべて締めた状態でも 7 つの節を出す（欠け {summary_gaps(r.stdout)}）")
+    r1 = sh(c, "_tools/cycle.py", "start")
+    nd = pdir(c)
+    plan = nd / "PLAN.md"
+    if plan.is_file():
+        plan.write_text(plan.read_text(encoding="utf-8").replace("[要記入: 目的]", "目印の次の目的 NEXT").replace("1. [要記入: 合格条件]", "1. 目印の次の条件 NCRIT"), encoding="utf-8")
+    r = sh(c, "_tools/summary.py")
+    sec = {k: "\n".join(v) for k, v in summary_sections(r.stdout).items()}
+    ok(r1.returncode == 0 and "NEXT" in sec.get("目的", "") and "NCRIT" in sec.get("今の計画の合格条件とマイルストーン", "") and "承認待ち" in sec.get("計画の一覧と状態", ""),
+       "承認待ちの計画は PLAN.md から読む")
+    (nd / "PROGRESS.md").write_bytes(b"\xff\xfe\x00")
+    dec.write_bytes(b"\xff\xfe\x00")
+    r = sh(c, "_tools/summary.py")
+    ok(r.returncode == 0 and not summary_gaps(r.stdout) and "読めない" in r.stdout, "PROGRESS.md と DECISIONS.md が読めなくても止まらない")
+
+    print("summary：/cpt-summary のスキル")
+    sp = ROOT / ".claude" / "skills" / "cpt-summary" / "SKILL.md"
+    s = sp.read_text(encoding="utf-8") if sp.is_file() else ""
+    ok("_tools/summary.py" in s and "SUMMARY.md" in s and "上書き" in s and "00_references" in s, "summary.py を使い、SUMMARY.md を上書きし、秘匿の資料を書かないと決めている")
+
+
 def t_rule(tmp):
     """RULE.md（SPEC の A8、合格条件 6）。"""
     print("rule：RULE.md と読み込み")
@@ -2159,7 +2268,7 @@ def t_rule(tmp):
 
 
 def main():
-    names = sys.argv[1:] or ["setup", "plans", "checks", "cycle", "migrate", "gitzones", "names", "skills", "guide", "rule", "external", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
+    names = sys.argv[1:] or ["setup", "plans", "checks", "cycle", "migrate", "gitzones", "names", "skills", "guide", "rule", "external", "summary", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:

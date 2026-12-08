@@ -23,7 +23,7 @@ REQUIRED = ["README.md", "CLAUDE.md", "HISTORY.md", "RULE.md", ".gitignore", ".c
             "_tools/conv.py", "_tools/setup.py", "_tools/check_spec.py", "_tools/check_cases.py",
             "_tools/check_skill.py", "_tools/selftest.py", "_tools/cycle.py", "_tools/handoff.py", "_tools/gitignore.py",
             "_tools/common_git.py", "_tools/status.py", "_tools/harvest.py", "_tools/check_publish.py", "_tools/adopt.py",
-            "_tools/plans.py", "_tools/skills_ext.py", "04_plans/README.md", "00_references/README.md", "01_docs/README.md", "03_outputs/README.md",
+            "_tools/plans.py", "_tools/skills_ext.py", "_tools/summary.py", "04_plans/README.md", "00_references/README.md", "01_docs/README.md", "03_outputs/README.md",
             ".claude/hooks/_hooklib.py", ".claude/hooks/session_start.py", ".claude/hooks/record_prompt.py",
             ".claude/hooks/check_record.py", ".claude/hooks/config.json", ".claude/publish-allow.txt",
             "_templates/_gitignore.template", "_templates/gitignore/Python.gitignore",
