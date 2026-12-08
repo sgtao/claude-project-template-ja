@@ -5,7 +5,7 @@
 ### 足したもの
 - `/cpt-grill-me`：計画や決定を、実行の前に質問して詰めます。[mattpocock/skills](https://github.com/mattpocock/skills) の `grill-me` と `grilling` を 1 つにして日本語に書き直しました（MIT）
 - `/cpt-summary` と `_tools/summary.py`：今の状況（何を作っているか、どこまで進んだか、流用・移行・拡張の前提）を、このプロジェクトを知らない人向けにまとめて `SUMMARY.md` に書きます。`/cpt-help` は「今どうなってる？」にこれを案内します
-- find-skills（`vercel-labs/skills`、MIT）：本体は同梱せず、`skills-lock.json` に版を固定して記録します。端末のセットアップの最後と `/cpt-setup-project` で、入れるかを聞きます（Node.js 22.20 以上）。入っていないと `doctor.py` と起動時の点検が知らせます（`.claude/hooks/config.json` の `find_skills_notice` で止められます）
+- find-skills（`vercel-labs/skills`、MIT）：本体は同梱せず、`skills-lock.json` に版を固定して記録します。端末のセットアップの最後と `/cpt-setup-project` で、入れるかを聞きます（Node.js 22.20 以上）。入っていないと `doctor.py` と起動時の点検が知らせます（起動時の知らせは `.claude/hooks/config.json` の `find_skills_notice` で止められます）
   - find-skills の本文は、スキルを `-g -y`（利用者全体に、確認なしで）入れるよう勧めます。このテンプレートは、承認を得てプロジェクトに入れる決まりにし、`npx skills` の実行は確認が出る設定にしました
 
 ### 直したこと
@@ -34,7 +34,7 @@
    | `CLAUDE.md` | 「足りないスキル」の節（`@CLAUDE.template.md` を取り込んでいるプロジェクトは不要） |
 
    - 「`04_plans/README.md` は新しい版と中身が違う」という注意が出ても、置き換えません。そのプロジェクトの計画の表が入っています
-3. find-skills を使うときは、プロジェクトで次を実行します。使わないときは、`find_skills_notice` を `off` にします
+3. find-skills を使うときは、プロジェクトで次を実行します。使わないときは、`find_skills_notice` を `off` にします（起動時の知らせが止まります。`doctor.py` の「注意」も消すには、`skills-lock.json` から find-skills の項目を外します）
 
    ```bash
    DISABLE_TELEMETRY=1 npx --yes skills@1.10.1 install --frozen-lockfile -a claude-code

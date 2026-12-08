@@ -36,7 +36,8 @@ python3 _tools/doctor.py
 # 4. Claude Code を開き、04_plans/<今の計画>/KICKOFF.md の枠の中を最初のメッセージとして渡す
 ```
 
-進行中の既存プロジェクトに入れるときは、手順 1 の代わりに、テンプレートの親フォルダで次を実行する
+進行中の既存プロジェクトに入れるときは、手順 1 の代わりに、テンプレートを `git clone https://github.com/sgtao/claude-project-template-ja` で取得し、
+その親フォルダで次を実行して、`cd my-app` の後に手順 2 へ進む
 （既存のファイルは上書きしない。詳しくは [docs/usecases.md](docs/usecases.md) の「後付けの始め方」）。
 既存の `.claude/settings.json` があるときは、フックは自動では入らない。表示される案内のとおりに `hooks` の節を手で写す。
 
@@ -110,7 +111,7 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | `.claude/publish-allow.txt` | `check_publish.py` の中身の検査から外すファイルの一覧 |
 | `.mcp.json.example` | MCP の設定例（有効化は手動）→ [手順](docs/setup-mcp-and-skills.md) |
 
-git で管理するものは、次の 3 つ（と、別のリポジトリ）に分ける。秘匿の資料・個人情報を含む資料は `00_references/` に置く。
+git で管理するかは、次の表の区分で決める。秘匿の資料・個人情報を含む資料は `00_references/` に置く。
 
 | 区分 | フォルダ・ファイル | `.gitignore` |
 |---|---|---|
@@ -135,6 +136,7 @@ git で管理するものは、次の 3 つ（と、別のリポジトリ）に�
 | `06_handoff/` | 引き継ぎメモ（日付と連番のファイル） | `/cpt-handoff` |
 | `MANUAL-CHECK.md` | 計画：対話でしか確かめられない動作を、人が確かめる手順 | `/cpt-verify` |
 | `PLAN.md` | 計画：次の版の改修計画（承認すると、仕様のファイルになる） | `/cpt-next-cycle` |
+| `SUMMARY.md` | 計画：第三者向けの状況のまとめ（作るたびに上書き） | `/cpt-summary` |
 
 セットアップをやり直すときは `python3 _tools/setup.py --force`。`DECISIONS.md`・`LEDGER.csv`・`05_evals/cases.csv` は
 書き足していく台帳なので、`--force` でも上書きしない。
