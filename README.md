@@ -45,7 +45,7 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app            # 
 python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --link
 ```
 
-古い版のこのテンプレートで始めたプロジェクトを新しくするときは、[CHANGELOG](CHANGELOG) の「0.0.3 から更新する人へ」の順に行う。
+古い版のこのテンプレートで始めたプロジェクトを新しくするときは、[CHANGELOG](CHANGELOG) の「0.1.0 から更新する人へ」（0.0.3 以前の版からは、先に「0.0.3 から更新する人へ」）の順に行う。
 
 ヒアリングの答えは `_examples/answers/current.json` に残る（やり直しや `--answers` での再実行に使う）。
 個人情報や秘密を答えに書いたときは、コミットの前に消すか `.gitignore` に入れる。
@@ -79,6 +79,7 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | 次の版 | 今の計画を締め、次の版の計画（`PLAN.md`）を作る | `/cpt-next-cycle` |
 | 随時 | 一文の依頼を、最初に 1 回だけ聞いて、止まらず実行し、自己評価して直す | `/cpt-go` |
 | 随時 | 履歴からルールを見直す | `/cpt-retro` |
+| 随時 | 計画や決定を、実行の前に質問してもらって詰める | `/cpt-grill-me` |
 | 随時 | 何ができるか、どれを使うかを聞く → [使い方の案内](_examples/USAGE-GUIDE.md) | `/cpt-help` |
 | 随時 | 今の状況を、ほかの人にも分かる形にまとめる（`SUMMARY.md`） | `/cpt-summary` |
 
@@ -105,7 +106,7 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | `skills-lock.json` | 外から入れるスキルの記録（find-skills。本体は同梱しない） |
 | `.claude/agents/` | サブエージェント：`reviewer`（Opus、審査）、`implementer`（Sonnet、実装） |
 | `.claude/settings.json` | 権限とフックの初期設定 |
-| `.claude/hooks/` | フック：起動時の点検（仕様と状態・次の一手・最新の引き継ぎメモ・待ち・未コミットの 5 行）、質問の原文の控え、記録の漏れの知らせ（1 回だけ）。止めるときは `config.json` を直す（`record_check`：remind／notify／off、`session_status`：on／off）。git の履歴があるリポジトリで使う |
+| `.claude/hooks/` | フック：起動時の点検（仕様と状態・次の一手・最新の引き継ぎメモ・待ち・未コミットの 5 行）、質問の原文の控え、記録の漏れの知らせ（1 回だけ）。止めるときは `config.json` を直す（`record_check`：remind／notify／off、`session_status`：on／off、`find_skills_notice`：on／off）。git を使っていないフォルダでも動く（未コミットの行は「git なし」になる） |
 | `.claude/publish-allow.txt` | `check_publish.py` の中身の検査から外すファイルの一覧 |
 | `.mcp.json.example` | MCP の設定例（有効化は手動）→ [手順](docs/setup-mcp-and-skills.md) |
 

@@ -50,7 +50,12 @@
 ```
 /cpt-setup-project → 仕様を確認 → /cpt-milestone（くり返し） → /cpt-verify → 承認して出力
 区切りごとに /cpt-handoff。次の版は /cpt-next-cycle。同じ指摘が 2 回出たら /cpt-retro
+決まりきらないときは /cpt-grill-me。人に状況を説明するときは /cpt-summary
 ```
+
+## 外から入れるスキル
+
+「〇〇をするスキルはある？」と聞くと、find-skills が公開のスキルを探す。find-skills は同梱していないので、先に入れる（コマンドは `python3 _tools/doctor.py` の「注意」に出る）。見つけたスキルを入れるときは、承認を得てプロジェクトに入れ、`skills-lock.json` に記録する。`-g`（利用者全体に入れる）は使わない。
 
 ## どこに何を置くか
 

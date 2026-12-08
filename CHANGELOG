@@ -1,3 +1,47 @@
+## [0.1.1] - 2026-12-08
+
+質問して詰めるスキル、状況のまとめ、スキルを探すスキル（find-skills）を足しました。フォルダの構成は 0.1.0 と同じです。
+
+### 足したもの
+- `/cpt-grill-me`：計画や決定を、実行の前に質問して詰めます。[mattpocock/skills](https://github.com/mattpocock/skills) の `grill-me` と `grilling` を 1 つにして日本語に書き直しました（MIT）
+- `/cpt-summary` と `_tools/summary.py`：今の状況（何を作っているか、どこまで進んだか、流用・移行・拡張の前提）を、このプロジェクトを知らない人向けにまとめて `SUMMARY.md` に書きます。`/cpt-help` は「今どうなってる？」にこれを案内します
+- find-skills（`vercel-labs/skills`、MIT）：本体は同梱せず、`skills-lock.json` に版を固定して記録します。端末のセットアップの最後と `/cpt-setup-project` で、入れるかを聞きます（Node.js 22.20 以上）。入っていないと `doctor.py` と起動時の点検が知らせます（`.claude/hooks/config.json` の `find_skills_notice` で止められます）
+  - find-skills の本文は、スキルを `-g -y`（利用者全体に、確認なしで）入れるよう勧めます。このテンプレートは、承認を得てプロジェクトに入れる決まりにし、`npx skills` の実行は確認が出る設定にしました
+
+### 直したこと
+- リリースを展開したフォルダや浅い clone で、`selftest.py` が NG 1 件になる不具合
+- `README.md` のフックの説明
+
+### 0.1.0 から更新する人へ
+始める前に、プロジェクトをコミットしてください。0.0.3 以前の人は、先に下の「0.0.3 から更新する人へ」を行います。
+
+1. テンプレートの最新版を `git clone` で取得し（取得済みなら `git pull`）、テンプレートの親フォルダから、試し → 実行の順に更新します
+
+   ```bash
+   python3 claude-project-template-ja/_tools/adopt.py --target <プロジェクト> --update
+   python3 claude-project-template-ja/_tools/adopt.py --target <プロジェクト> --update --apply
+   ```
+2. 次のファイルは上書きされません。直していなければテンプレートのもので置き換え、直していれば足された所だけ取り込みます
+
+   | ファイル | 足されたもの |
+   |---|---|
+   | `.claude/skills/cpt-help/SKILL.md` | 「今どうなってる？」の回し先 |
+   | `.claude/skills/cpt-setup-project/SKILL.md` | `/cpt-grill-me` の案内と、find-skills を入れるかの問い |
+   | `.claude/skills/cpt-next-cycle/SKILL.md` | `/cpt-grill-me` の案内 |
+   | `.claude/hooks/session_start.py` | find-skills の知らせ |
+   | `.claude/hooks/config.json` | `find_skills_notice` |
+   | `.claude/settings.json` | `ask` の `npx skills` の 4 行（`.claude/settings.template.json` から写し、写したら template は消す） |
+   | `CLAUDE.md` | 「足りないスキル」の節（`@CLAUDE.template.md` を取り込んでいるプロジェクトは不要） |
+
+   - 「`04_plans/README.md` は新しい版と中身が違う」という注意が出ても、置き換えません。そのプロジェクトの計画の表が入っています
+3. find-skills を使うときは、プロジェクトで次を実行します。使わないときは、`find_skills_notice` を `off` にします
+
+   ```bash
+   DISABLE_TELEMETRY=1 npx --yes skills@1.10.1 install --frozen-lockfile -a claude-code
+   ```
+4. `python3 _tools/doctor.py` で確かめます
+
+-----
 ## [0.1.0] - 2026-12-08
 
 版ごとの計画の置き場、git で管理するものの区分、スキルの名前を整えました。**0.0.3 までのプロジェクトとは構成が変わります**（下の「0.0.3 から更新する人へ」）。
@@ -32,7 +76,7 @@
 ### 0.0.3 から更新する人へ
 始める前に、プロジェクトをコミットしてください（戻せるようにするため）。順番どおりに行います。
 
-0. テンプレートの 0.1.0 を `git clone` で取得します（取得済みなら `git pull`）。リリースを展開したフォルダは履歴がないため、直した可能性のあるファイルの印が付きません
+0. テンプレートの最新版を `git clone` で取得します（取得済みなら `git pull`）。終わったら、上の「0.1.0 から更新する人へ」の 2〜4 も行います。リリースを展開したフォルダは履歴がないため、直した可能性のあるファイルの印が付きません
 1. `01_sources/` があれば、先にプロジェクトで `git mv 01_sources 01_docs` を実行してコミットします（後にすると、2 つのフォルダが並びます）。`01_docs/` は git で管理するので、秘匿の資料・個人情報を含む資料は `00_references/` に移します
 2. テンプレートの親フォルダから、試し → 実行の順に更新します
 
@@ -128,7 +172,7 @@ git init && git add -A && git commit -m "init from template"
 ```
 
 -----
-## [v0.0.1] - 2026-11-19
+## [0.0.1] - 2026-11-19
 
 初回リリース。
 
