@@ -12,16 +12,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common_git as cg  # noqa: E402
+import plans  # noqa: E402
 import status  # noqa: E402
 from adopt import missing_hooks  # noqa: E402
 
 ROOT = Path(sys.argv[sys.argv.index("--root") + 1]).resolve() if "--root" in sys.argv[:-1] else Path(__file__).resolve().parent.parent
 # テンプレートに最初から入っているファイル
-REQUIRED = ["README.md", "CLAUDE.md", "HISTORY.md", ".gitignore", ".claude/settings.json",
-            "02_conversations/README.md", "05_evals/README.md", "04_logs/README.md", "06_handoff/README.md", "_examples/hearing/questions.json",
+REQUIRED = ["README.md", "CLAUDE.md", "HISTORY.md", "RULE.md", ".gitignore", ".claude/settings.json",
+            "02_conversations/README.md", "05_evals/README.md", "06_handoff/README.md", "_examples/hearing/questions.json", "_examples/USAGE-GUIDE.md",
             "_tools/conv.py", "_tools/setup.py", "_tools/check_spec.py", "_tools/check_cases.py",
             "_tools/check_skill.py", "_tools/selftest.py", "_tools/cycle.py", "_tools/handoff.py", "_tools/gitignore.py",
             "_tools/common_git.py", "_tools/status.py", "_tools/harvest.py", "_tools/check_publish.py", "_tools/adopt.py",
+            "_tools/plans.py", "04_plans/README.md", "00_references/README.md", "01_docs/README.md", "03_outputs/README.md",
             ".claude/hooks/_hooklib.py", ".claude/hooks/session_start.py", ".claude/hooks/record_prompt.py",
             ".claude/hooks/check_record.py", ".claude/hooks/config.json", ".claude/publish-allow.txt",
             "_templates/_gitignore.template", "_templates/gitignore/Python.gitignore",
@@ -37,6 +39,13 @@ HOOKS = {"SessionStart": "session_start.py", "UserPromptSubmit": "record_prompt.
 CREATED = {"SPEC.md": ["PROGRESS.md", "DECISIONS.md", "KICKOFF.md"],
            "BRIEF.md": ["PROGRESS.md", "DECISIONS.md", "KICKOFF.md", "LEDGER.csv"],
            "PLAYBOOK.md": ["PROGRESS.md", "DECISIONS.md", "KICKOFF.md", "05_evals/cases.csv"]}
+# 計画のフォルダの中に作られるファイル（それ以外はリポジトリ直下）
+IN_PLAN = {"PROGRESS.md", "KICKOFF.md"}
+
+
+def shown(path):
+    """表示名。リポジトリ直下のものは名前だけ、計画のフォルダの中のものは ROOT からの相対パス。"""
+    return path.name if path.parent == ROOT else path.relative_to(ROOT).as_posix()
 
 
 def output_repo_section(report):
@@ -110,17 +119,82 @@ def main():
             report(True, "フックが settings.json に登録されている")
 
     print("セットアップ")
-    active = [n for n in CREATED if (ROOT / n).exists()]
-    report(bool(active), f"仕様のファイル: {', '.join(active) or 'まだない（セットアップ前）'}",
-           "python3 _tools/setup.py か /setup-project を実行する")
-    report(len(active) <= 1, "仕様のファイルは 1 つだけ", "使わないほうを消す")
-    for f in sorted({f for n in active for f in CREATED[n]}):
-        report((ROOT / f).exists(), f"{f}（セットアップで作られる）",
-               f"_templates/_{Path(f).name} を写すか、python3 _tools/setup.py --force でやり直す")
+    print("計画の一覧（04_plans/README.md）")
+    rows = plans.read_rows(ROOT)
+    bad_rows = [r for r in rows if "_bad" in r]
+    good_rows = [r for r in rows if "_bad" not in r]
+    if not rows:
+        print("  --  計画の行: なし（セットアップ前）")
+        if any((ROOT / n).is_file() for n in plans.SPEC_NAMES):
+            print("  --  注意 旧い構成（直下に仕様のファイル）。python3 _tools/plans.py migrate --slug <テーマ> で、04_plans/ に移す予定を見る（--apply で実行）")
+    else:
+        for r in bad_rows:
+            report(False, f"表の行が崩れている（列の数が 5 でない）: {r['_bad'].strip()[:40]}",
+                   "python3 _tools/plans.py list で確かめ、列を 5 つにそろえる")
+        if not bad_rows:
+            report(True, "表の行はすべて 5 列")
+        problems = 0
+        for r in good_rows:
+            issues = []
+            if r["状態"] not in plans.STATUSES:
+                issues.append(f"状態 {r['状態']!r} が {' / '.join(plans.STATUSES)} にない")
+            if not plans.PLAN_RE.match(r["フォルダ"]):
+                issues.append("フォルダ名が YYMMDD_<テーマ>_v<X>-<Y>-<Z> の規則に合わない")
+            if not (ROOT / plans.PLANS_DIR / r["フォルダ"]).is_dir():
+                issues.append(f"{plans.PLANS_DIR}/{r['フォルダ']} が実在しない")
+            if issues:
+                problems += 1
+                report(False, f"計画の行 {r['フォルダ']}: " + "、".join(issues),
+                       "状態は 進行中・承認待ち・締め、フォルダ名は YYMMDD_<テーマ>_v<X>-<Y>-<Z> にして、"
+                       "04_plans/ の下に実在するフォルダを指す（python3 _tools/plans.py list で確かめる）")
+        if good_rows and not problems:
+            report(True, "各行の状態・フォルダ名・フォルダの実在")
+        act = [r for r in good_rows if r["状態"] in plans.ACTIVE]
+        if not act:
+            report(False, "進行中か承認待ちの行がない",
+                   "今の計画の行の状態を 進行中 か 承認待ち にする（python3 _tools/plans.py new で足してもよい）")
+        elif len(act) >= 2:
+            report(False, "進行中・承認待ちの行が 2 つ以上ある",
+                   "今の計画は 1 つだけ。終わった計画の状態を 締め にする")
+        else:
+            report(True, f"進行中か承認待ちの計画: {act[0]['フォルダ']}")
+    plan = plans.current_plan_dir(ROOT)
+    cur = plans.current_row(ROOT)
+    spec_found = plan is not None and plans.spec_path(plan) is not None
+    # 承認待ちの計画は、仕様のファイルがなく PLAN.md が正本。仕様がないことを NG にしない
+    awaiting = cur is not None and cur["状態"] == "承認待ち" and plan is not None and not spec_found
+    if awaiting:
+        print(f"  --  注意 計画は承認待ち: {plans.PLANS_DIR}/{cur['フォルダ']}/{plans.PLAN_FILE}"
+              "（承認すると仕様のファイルになる。python3 _tools/plans.py approve）")
+        for f in ("PROGRESS.md", "DECISIONS.md"):
+            path = (plan if f in IN_PLAN else ROOT) / f
+            report(path.exists(), f"{shown(path)}（セットアップで作られる）",
+                   f"_templates/_{Path(f).name} を写すか、python3 _tools/setup.py --force でやり直す")
+        active = []
+    else:
+        active = [n for n in CREATED if spec_found and (plan / n).exists()]
+        report(bool(active), f"仕様のファイル: {', '.join(shown(plan / n) for n in active) or 'まだない（セットアップ前）'}",
+               "python3 _tools/setup.py か /cpt-setup-project を実行する")
+        report(len(active) <= 1, "仕様のファイルは 1 つだけ", "使わないほうを消す")
+        for f in sorted({f for n in active for f in CREATED[n]}):
+            if f == "KICKOFF.md" and len(good_rows) > 1:
+                continue  # KICKOFF.md は最初の計画だけの文書（次の版の計画のフォルダには作らない）
+            path = (plan if f in IN_PLAN else ROOT) / f
+            report(path.exists(), f"{shown(path)}（セットアップで作られる）",
+                   f"_templates/_{Path(f).name} を写すか、python3 _tools/setup.py --force でやり直す")
     if active:
-        r = subprocess.run([sys.executable, str(ROOT / "_tools" / "check_spec.py"), *active],
+        spec_args = [str(plan / n) for n in active]
+        r = subprocess.run([sys.executable, str(ROOT / "_tools" / "check_spec.py"), *spec_args],
                            capture_output=True, text=True)
         report(r.returncode == 0, "合格条件の点検（check_spec.py）", "python3 _tools/check_spec.py で内容を見る")
+
+    print("git の管理（3 区分。表は README.md）")
+    if (ROOT / ".git").exists():
+        refs = [p for p in cg.tracked_files(ROOT, "00_references") if p != "00_references/README.md"]
+        report(not refs, "00_references/ の中身を git で追跡していない" + (f": {', '.join(refs[:5])}" if refs else ""),
+               "秘匿の資料・個人情報を置く場所なので、git rm --cached <ファイル> で追跡を外す（すでにコミットした分は履歴に残る。消すには承認が要る）")
+    else:
+        print("  --  git のリポジトリではないので、この節は調べない")
 
     print("成果物のリポジトリ")
     output_repo_section(report)

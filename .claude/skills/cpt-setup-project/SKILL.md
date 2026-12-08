@@ -1,18 +1,20 @@
 ---
-name: setup-project
+name: cpt-setup-project
 description: テンプレートから始めたリポジトリの初期セットアップを、ヒアリング形式で行う。新規・後付け・移行・複製して改造の 4 つの始め方と、制作・知的作業・専門作業の 3 つの対象に対応する。「セットアップして」「プロジェクトを始めたい」「初期設定」「既存のプロジェクトに入れたい」「移行したい」「複製して改造したい」と言われたとき、または SPEC.md・BRIEF.md・PLAYBOOK.md がどれもない（セットアップ前）ときに使う。
 ---
 
-# setup-project：ヒアリング形式の初期セットアップ
+# cpt-setup-project：ヒアリング形式の初期セットアップ
 
-答えを集めて `_tools/setup.py` に渡し、`_templates/` のひな形から、リポジトリの直下に
+答えを集めて `_tools/setup.py` に渡し、`_templates/` のひな形から、計画のフォルダ（`04_plans/<日付>_<テーマ>_v0-1-0/`）に
 `SPEC.md`（制作）・`BRIEF.md`（知的作業）・`PLAYBOOK.md`（専門作業）のどれか、最初のプロンプト `KICKOFF.md`、
-`PROGRESS.md`、`DECISIONS.md`（知的作業は `LEDGER.csv`、専門作業は `05_evals/cases.csv` も）を作る。質問・選択肢はすべて日本語で書く。
+`PROGRESS.md`、リポジトリの直下に `DECISIONS.md`（知的作業は `LEDGER.csv`、専門作業は `05_evals/cases.csv` も）を作る。質問・選択肢はすべて日本語で書く。
 
 ## 手順
 
-1. 直下に `SPEC.md`・`BRIEF.md`・`PLAYBOOK.md`・`KICKOFF.md`・`PROGRESS.md` のどれかがすでにあれば（`setup.py` と同じ判定）、セットアップ済みとして止まり、やり直すかを聞く。
-   後付けで、それがプロジェクトにもとからあったファイルなら、`--force` で作り直すと `04_logs/pre-setup-<日付>/` に写されることを
+1. 今の計画のフォルダ（`04_plans/README.md` の表の「進行中」か「承認待ち」の行。`python3 _tools/plans.py current` で分かる）の中、
+   または旧い構成として直下に、`SPEC.md`・`BRIEF.md`・`PLAYBOOK.md`・`KICKOFF.md`・`PROGRESS.md` のどれかがすでにあれば
+   （`setup.py` と同じ判定）、セットアップ済みとして止まり、やり直すかを聞く。
+   後付けで、それがプロジェクトにもとからあったファイルなら、`--force` で作り直すと今の計画のフォルダの `pre-setup-<日付>/` に写されることを
    伝え、作り直した後で、写した中身を「今の状態（後付け）」に移す。
    `_examples/hearing/questions.json` を読む。質問の正本はこのファイルで、ここに質問を書き足さない。
 2. ユーザーの最初の依頼文から答えが分かる項目は、聞かずに埋める。とくに始め方（`MODE`）は、
@@ -21,6 +23,7 @@ description: テンプレートから始めたリポジトリの初期セット�
    後付け（adopt）で、まだ既存のフォルダにテンプレートが入っていないときは、先に
    `python3 _tools/adopt.py --target <既存のフォルダ>` を案内する（[docs/usecases.md](../../../docs/usecases.md)）。
 3. 残りを聞く。
+   - プロジェクト名の次に、計画のテーマ（`PLAN_SLUG`）を英小文字・数字・ハイフンの 1 語で聞く。分からなければ既定の `project` でよい
    - `choices` のある質問は AskUserQuestion で聞く（1 回に 4 問まで。`when` の条件に合うものだけ）
    - 自由記述の質問は、1 つのメッセージにまとめて聞く。`example` を例として添える
    - `default` のある質問は、答えがなければ既定値を使う。聞き直さない
@@ -28,7 +31,7 @@ description: テンプレートから始めたリポジトリの初期セット�
 4. 依頼が `_examples/prompts/` の例に近いときは、その例を見せて「この形でよいか」を確かめてもよい。
 5. 答えを JSON にして一時ファイルに書き、実行する。
    ```bash
-   python3 _tools/setup.py --answers /tmp/answers.json   # 一時ファイルは /tmp かスクラッチの場所に置く
+   python3 _tools/setup.py --answers .work/answers.json   # 一時ファイルは .work/ に置く（git で管理しない）
    ```
    不備のエラーが出たら、その項目だけを聞き直す。
    成果物のフォルダ（`TARGET_DIR`。未指定なら `03_outputs/`）の `.gitignore` も、ここで作られる。出力の「・」の行に、
@@ -36,10 +39,10 @@ description: テンプレートから始めたリポジトリの初期セット�
 6. `python3 _tools/doctor.py` を実行する。「合格条件の点検」の NG は、この時点では正常
    （`[要記入]` が残っているため）。それ以外の NG を直す。
 7. git が未初期化なら、`git init` と最初のコミットを提案する（実行は承認の後）。
-8. 次の 3 点を報告する：作ったファイル、置いた仮の前提、次の一手（`KICKOFF.md` の実行）。
-   ユーザーが「そのまま進めて」と言ったら、`KICKOFF.md` の枠の中の指示を実行する。
+8. 次の 3 点を報告する：作ったファイル、置いた仮の前提、次の一手（計画のフォルダの `KICKOFF.md` の実行）。
+   ユーザーが「そのまま進めて」と言ったら、計画のフォルダの `KICKOFF.md` の枠の中の指示を実行する。
 
 ## やらないこと
 - セットアップの途中で、SPEC.md・BRIEF.md・PLAYBOOK.md の中身を作り込まない（それは KICKOFF の仕事）
 - 作成済みの SPEC.md／BRIEF.md／PLAYBOOK.md を、確認なしで上書きしない（`--force` は承認の後）
-- `_templates/` のひな形を直接書き換えない（直下に作られたファイルを編集する）
+- `_templates/` のひな形を直接書き換えない（作られたファイルを編集する）

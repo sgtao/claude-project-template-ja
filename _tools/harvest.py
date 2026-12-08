@@ -21,6 +21,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import plans  # noqa: E402  計画の表（04_plans/README.md）を読む
+
 HERE = Path(__file__).resolve().parent.parent
 TREES = ["_tools", "_templates", ".claude/skills", ".claude/agents", ".claude/hooks"]
 FILES = ["HISTORY.md"]
@@ -32,8 +35,10 @@ CLASSES = ["プロジェクトで直した", "プロジェクトだけ", "設定
 
 
 def is_template(root):
-    """テンプレートのリポジトリか（セットアップ前で、git の履歴がある）。"""
-    return (root / ".git").exists() and not any((root / n).exists() for n in SPEC_FILES)
+    """テンプレートのリポジトリか（セットアップ前で、git の履歴がある）。
+    セットアップ前＝04_plans/README.md の表に計画の行がない。旧い構成（直下に仕様のファイル）も、セットアップ済みとみなす。"""
+    rows = [r for r in plans.read_rows(root) if "_bad" not in r]
+    return (root / ".git").exists() and not rows and not any((root / n).exists() for n in SPEC_FILES)
 
 
 def norm(text):

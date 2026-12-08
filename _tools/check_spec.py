@@ -8,12 +8,16 @@
   4. 数えられない形容詞（きれい、自然、適切 など）だけで書かれていないか（警告）
 
 使い方:
-  python3 _tools/check_spec.py            # SPEC.md・BRIEF.md・PLAYBOOK.md のうち、あるものを検査
-  python3 _tools/check_spec.py BRIEF.md
+  python3 _tools/check_spec.py            # 引数なしなら今の計画（04_plans/ の今の計画のフォルダ）の仕様を検査
+  python3 _tools/check_spec.py BRIEF.md   # 相対パスは、まず実行した場所（cwd）から探し、なければ ROOT から探す
+  python3 _tools/check_spec.py /abs/path/SPEC.md   # 絶対パスはそのまま
 """
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import plans  # noqa: E402  今の計画のフォルダを探す
 
 ROOT = Path(__file__).resolve().parent.parent
 VAGUE = ("きれい", "綺麗", "滑らか", "自然", "適切", "十分", "リアル", "使いやすい", "分かりやすい",
@@ -21,7 +25,8 @@ VAGUE = ("きれい", "綺麗", "滑らか", "自然", "適切", "十分", "リ�
 
 
 def criteria(text):
-    m = re.search(r"^## 合格条件.*?$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    # 「## 合格条件」のほか、PLAN.md が仕様のファイルになったときの「## 6. このサイクルの合格条件」も読む
+    m = re.search(r"^## (?:\d+\.\s*)?(?:この\S*?の)?合格条件.*?$(.*?)(?=^## |\Z)", text, re.M | re.S)
     if not m:
         return None
     return [l.strip() for l in m.group(1).splitlines() if re.match(r"\s*(\d+[.)]|- \[.\]|-)\s+\S", l)]
@@ -57,18 +62,28 @@ def check(path):
 
 
 def main():
-    names = sys.argv[1:] or ["SPEC.md", "BRIEF.md", "PLAYBOOK.md"]
-    total, found = 0, 0
-    for n in names:
-        p = ROOT / n if not Path(n).is_absolute() else Path(n)
-        if p.is_file():
-            found += 1
-            total += check(p)
-        elif sys.argv[1:]:
-            sys.exit(f"ファイルがありません: {n}")
-    if not found:
-        sys.exit("SPEC.md・BRIEF.md・PLAYBOOK.md のどれもありません（セットアップ前）。"
-                 "python3 _tools/setup.py か /setup-project を実行してください。")
+    args = sys.argv[1:]
+    if args:
+        targets = []
+        for n in args:
+            p = Path(n)
+            if p.is_absolute():
+                cand = p
+            elif (Path.cwd() / n).is_file():
+                cand = Path.cwd() / n
+            else:
+                cand = ROOT / n
+            if not cand.is_file():
+                sys.exit(f"ファイルがありません: {n}")
+            targets.append(cand)
+    else:
+        d = plans.current_plan_dir(ROOT)
+        s = plans.spec_path(d) if d is not None else None
+        if s is None:
+            sys.exit("SPEC.md・BRIEF.md・PLAYBOOK.md のどれもありません（セットアップ前）。"
+                     "python3 _tools/setup.py か /cpt-setup-project を実行してください。")
+        targets = [s]
+    total = sum(check(p) for p in targets)
     sys.exit(1 if total else 0)
 
 

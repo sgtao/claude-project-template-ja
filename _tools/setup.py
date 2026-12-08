@@ -2,13 +2,15 @@
 """ヒアリング形式の初期セットアップ。標準ライブラリのみで動く。
 
 質問は _examples/hearing/questions.json、ひな形は _templates/ にある。
-答えをひな形に差し込み、リポジトリのトップに次のファイルを作る（ひな形の名前から先頭の _ を外す）。
+答えをひな形に差し込み、ファイルを作る（ひな形の名前から先頭の _ を外す）。
+計画のフォルダ（04_plans/<YYMMDD>_<PLAN_SLUG>_v0-1-0/）に作るもの:
 
-  制作（build）       : SPEC.md、PROGRESS.md、DECISIONS.md、KICKOFF.md
-  知的作業（knowledge）: BRIEF.md、LEDGER.csv、PROGRESS.md、DECISIONS.md、KICKOFF.md
-  専門作業（craft）    : PLAYBOOK.md、05_evals/cases.csv、PROGRESS.md、DECISIONS.md、KICKOFF.md
+  制作（build）       : SPEC.md、PROGRESS.md、KICKOFF.md
+  知的作業（knowledge）: BRIEF.md、PROGRESS.md、KICKOFF.md
+  専門作業（craft）    : PLAYBOOK.md、PROGRESS.md、KICKOFF.md
 
-DECISIONS.md、LEDGER.csv、05_evals/cases.csv は書き足していく台帳なので、すでにあれば --force でも上書きしない。
+リポジトリのトップに作るもの: DECISIONS.md。知的作業なら LEDGER.csv、専門作業なら 05_evals/cases.csv。
+これらは書き足していく台帳なので、すでにあれば --force でも上書きしない。
 あわせて、成果物のフォルダ（03_outputs/ の中）に最初の .gitignore を作る（_tools/gitignore.py。すでにあれば作らない）。
 
 ひな形の書き方:
@@ -20,7 +22,7 @@ DECISIONS.md、LEDGER.csv、05_evals/cases.csv は書き足していく台帳な
 使い方:
   python3 _tools/setup.py                         # 端末で対話
   python3 _tools/setup.py --answers answers.json  # 答えのファイルから（Claude や自動実行用）
-  python3 _tools/setup.py --answers a.json --out /tmp/x  # 別の場所に出す（試し書き）
+  python3 _tools/setup.py --answers a.json --out .work/x  # 別の場所に出す（試し書き。.work/ は git で管理しない）
 """
 import argparse
 import datetime
@@ -40,18 +42,18 @@ LABELED = ("KIND", "MODE", "WORK_TYPE", "CRAFT_TYPE", "SYNC_POLICY", "COMMIT_POL
 
 
 def plan_files(kind):
-    """(ひな形, 出力するファイル名) の一覧。"""
+    """(ひな形, 出力するファイル名, 置き場) の一覧。置き場は "plan"（計画のフォルダの中）か "root"（リポジトリ直下からの相対パス）。"""
     doc = DOCS[kind]
     files = [
-        (TPL / f"_{doc}", doc),
-        (TPL / f"_KICKOFF.{kind}.md", "KICKOFF.md"),
-        (TPL / "_PROGRESS.md", "PROGRESS.md"),
-        (TPL / "_DECISIONS.md", "DECISIONS.md"),
+        (TPL / f"_{doc}", doc, "plan"),
+        (TPL / f"_KICKOFF.{kind}.md", "KICKOFF.md", "plan"),
+        (TPL / "_PROGRESS.md", "PROGRESS.md", "plan"),
+        (TPL / "_DECISIONS.md", "DECISIONS.md", "root"),
     ]
     if kind == "knowledge":
-        files.append((TPL / "_LEDGER.csv", "LEDGER.csv"))
+        files.append((TPL / "_LEDGER.csv", "LEDGER.csv", "root"))
     if kind == "craft":
-        files.append((TPL / "_cases.csv", "05_evals/cases.csv"))
+        files.append((TPL / "_cases.csv", "05_evals/cases.csv", "root"))
     return doc, files
 
 
@@ -97,6 +99,9 @@ def validate(questions, ans):
             errors.append(f"{q['key']}: 必須です（{q['ask']}）")
         if v and q.get("choices") and v not in [c["value"] for c in q["choices"]]:
             errors.append(f"{q['key']}: {v} は選択肢にありません")
+    slug = ans.get("PLAN_SLUG", "")
+    if slug and not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug):
+        errors.append("PLAN_SLUG: 英小文字・数字・ハイフンの 1 語にしてください（例 shooting-game）")
     return errors
 
 
@@ -175,19 +180,29 @@ def make_gitignore(out, ans):
 
 
 def main():
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import plans
+
     ap = argparse.ArgumentParser(description="ヒアリング形式の初期セットアップ")
     ap.add_argument("--answers", help="答えの JSON ファイル")
     ap.add_argument("--out", default=str(ROOT), help="出力先（既定はリポジトリのトップ）")
     ap.add_argument("--force", action="store_true",
                     help="作成済みの SPEC.md／BRIEF.md／PLAYBOOK.md、KICKOFF.md、PROGRESS.md などを作り直す。"
-                         "上書きする前に 04_logs/pre-setup-<日付>/ に写す（台帳は上書きしない）")
+                         "上書きする前に 今の計画のフォルダの pre-setup-<日付>/ に写す（台帳は上書きしない）")
     a = ap.parse_args()
 
     questions = load_questions()
-    done = [n for n in (*SPEC_DOCS, "KICKOFF.md", "PROGRESS.md") if (Path(a.out) / n).exists()]
+    out = Path(a.out)
+    cur = plans.current_plan_dir(out)  # 今の計画のフォルダ。旧い構成なら out 自身、なければ None
+    in_plan = cur is not None and cur != out
+    done = []
+    if in_plan:
+        done += [f"{cur.relative_to(out).as_posix()}/{n}" for n in (*SPEC_DOCS, "KICKOFF.md", "PROGRESS.md")
+                 if (cur / n).exists()]
+    done += [n for n in (*SPEC_DOCS, "KICKOFF.md", "PROGRESS.md") if (out / n).exists()]  # 旧い構成
     if done and not a.force:  # 答える前に止める（答えた後で無駄にしない）
         sys.exit(f"セットアップ済みです（{', '.join(done)} があります）。やり直すなら --force を付けてください"
-                 "（上書きする前に、今のファイルを 04_logs/pre-setup-<日付>/ に写します）。")
+                 "（上書きする前に、今の計画のフォルダの pre-setup-<日付>/ に写します）。")
     if a.answers:
         ans = json.loads(Path(a.answers).read_text(encoding="utf-8"))
     else:
@@ -212,43 +227,62 @@ def main():
         if ans.get(key):
             ans[key + "_LABEL"] = labels.get(key, {}).get(ans[key], ans[key])
 
-    out = Path(a.out)
     kind = ans["KIND"]
     doc, files = plan_files(kind)
     ans["DOC"] = doc
-    missing = [str(src.relative_to(ROOT)) for src, _ in files if not src.exists()]
+    # 今の計画のフォルダがあればそれを使い、なければ今日の日付と PLAN_SLUG で作る（作るのは確認の後）
+    yymmdd = datetime.date.today().strftime("%y%m%d")
+    plan_rel = f"{plans.PLANS_DIR}/{cur.name}" if in_plan else f"{plans.PLANS_DIR}/{yymmdd}_{ans['PLAN_SLUG']}_v0-1-0"
+    ans["PLAN_DIR"] = plan_rel
+    missing = [str(src.relative_to(ROOT)) for src, _, _ in files if not src.exists()]
     if missing:
         sys.exit("ひな形がありません: " + ", ".join(missing) + "（テンプレートから取り直してください）")
 
+    def dest_of(name, place):
+        return out / plan_rel / name if place == "plan" else out / name
+
     # 書く前にすべて確かめる（途中で止まって、一部だけ書かれた状態にしない）
     written, kept, blocked = [], [], []
-    for _, name in files:
-        if (out / name).exists():
+    for _, name, place in files:
+        d = dest_of(name, place)
+        if d.exists():
             if name in LEDGERS:
                 kept.append(name)
             elif not a.force:
-                blocked.append(name)
+                blocked.append(d.relative_to(out).as_posix())
     if blocked:
         sys.exit(f"{', '.join(blocked)} はすでにあります。上書きするなら --force を付けてください。")
+    if not in_plan:  # 確認がすべて済んでから計画のフォルダを作る（ValueError のときは何も書いていない）
+        try:
+            plans.new_plan(out, ans["PLAN_SLUG"], yymmdd, "v0-1-0", kind, "進行中", ans.get("PROJECT_NAME", ""))
+        except ValueError as e:
+            sys.exit(str(e))
+        print(f"計画のフォルダを作りました: {plan_rel}")
+    plan_dir = out / plan_rel
+    plan_dir.mkdir(parents=True, exist_ok=True)
 
-    out.mkdir(parents=True, exist_ok=True)
-    over = [name for _, name in files if name not in kept and (out / name).exists()]
-    if over:  # --force でも、上書きする前のファイルは消さずに写しておく
-        bk = out / "04_logs" / f"pre-setup-{ans['DATE']}"
+    # 上書きする前のファイルは消さずに写す（計画のフォルダの pre-setup-<日付>/ に、ファイル名のまま）
+    old_root = [n for n in (*SPEC_DOCS, "KICKOFF.md", "PROGRESS.md") if (out / n).is_file()]  # 旧い構成
+    to_copy = [(name, dest_of(name, place)) for _, name, place in files
+               if name not in kept and dest_of(name, place).exists()]
+    to_copy += [(n, out / n) for n in old_root]
+    if to_copy:
+        bk = plan_dir / f"pre-setup-{ans['DATE']}"
         n = 2
         while bk.exists():
-            bk = out / "04_logs" / f"pre-setup-{ans['DATE']}-{n}"
+            bk = plan_dir / f"pre-setup-{ans['DATE']}-{n}"
             n += 1
-        for name in over:
-            (bk / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(out / name, bk / name)
-        print(f"上書きする前のファイルを写しました: {bk.relative_to(out).as_posix()}/（{', '.join(over)}）")
-    for src, name in files:
+        bk.mkdir(parents=True)
+        for name, src in to_copy:
+            shutil.copy2(src, bk / name)
+        print(f"上書きする前のファイルを写しました: {bk.relative_to(out).as_posix()}/（{', '.join(nm for nm, _ in to_copy)}）")
+    for src, name, place in files:
         if name in kept:
             continue
-        (out / name).parent.mkdir(parents=True, exist_ok=True)
-        (out / name).write_text(render(src, ans), encoding="utf-8")
-        written.append(name)
+        d = dest_of(name, place)
+        d.parent.mkdir(parents=True, exist_ok=True)
+        d.write_text(render(src, ans), encoding="utf-8")
+        written.append(d.relative_to(out).as_posix())
     ans_dir = out / "_examples" / "answers"
     ans_dir.mkdir(parents=True, exist_ok=True)
     (ans_dir / "current.json").write_text(
@@ -258,10 +292,10 @@ def main():
     if kept:
         print(f"すでにあったため残しました: {' / '.join(kept)}")
     for other in SPEC_DOCS:
-        if other != doc and (out / other).exists():
+        if other != doc and ((out / plan_rel / other).exists() or (out / other).exists()):
             print(f"注意: 使わない {other} が残っています。不要なら消してください。")
     make_gitignore(out, ans)
-    print("次の一手: Claude Code を開き、KICKOFF.md の枠の中を最初のメッセージとして渡してください。")
+    print(f"次の一手: Claude Code を開き、{plan_rel}/KICKOFF.md の枠の中を最初のメッセージとして渡してください。")
 
 
 if __name__ == "__main__":

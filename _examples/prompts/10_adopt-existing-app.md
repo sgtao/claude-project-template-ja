@@ -9,7 +9,7 @@
    python3 claude-project-template-ja/_tools/adopt.py --target ./kakeibo           # 試し
    python3 claude-project-template-ja/_tools/adopt.py --target ./kakeibo --apply --link
    ```
-2. `./kakeibo` で Claude Code を開き、`/setup-project` で始め方に「後付け」を選ぶ
+2. `./kakeibo` で Claude Code を開き、`/cpt-setup-project` で始め方に「後付け」を選ぶ
 
 ## ヒアリングでの答え方
 答えの見本：[`answers/adopt-existing-app.json`](../answers/adopt-existing-app.json)

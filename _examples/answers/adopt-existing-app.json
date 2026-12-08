@@ -1,5 +1,6 @@
 {
   "PROJECT_NAME": "家計簿アプリの続き",
+  "PLAN_SLUG": "existing-app",
   "KIND": "build",
   "MODE": "adopt",
   "GOAL": "途中まで作った家計簿の Web アプリに、検索とグラフの機能を足して仕上げる",

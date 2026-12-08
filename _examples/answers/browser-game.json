@@ -1,5 +1,6 @@
 {
   "PROJECT_NAME": "ブラウザで遊ぶシューティングゲーム",
+  "PLAN_SLUG": "shooting-game",
   "KIND": "build",
   "GOAL": "ブラウザで動く縦スクロールのシューティングゲームを 1 つ作る",
   "DELIVERABLE": "単一の HTML ファイル。外部ライブラリなし",

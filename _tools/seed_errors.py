@@ -6,12 +6,12 @@
 
 使い方:
   # 1. 誤りを仕込んだ写しと、答えのファイルを作る
-  python3 _tools/seed_errors.py seed --in 03_outputs/report.md --out /tmp/seeded.md --key /tmp/key.json --n 5
+  python3 _tools/seed_errors.py seed --in 03_outputs/report.md --out .work/seeded.md --key .work/key.json --n 5
   #    種類を選ぶ（--n は種類ごとの個数）。--docs は --kinds link,step,contradict の略
-  python3 _tools/seed_errors.py seed --in docs --out /tmp/seeded-docs --key /tmp/key.json --docs --n 2
+  python3 _tools/seed_errors.py seed --in docs --out .work/seeded-docs --key .work/key.json --docs --n 2
   # 2. 審査役に写しを渡し、報告を review.md に保存する（答えのファイルは渡さない）
   # 3. 採点する
-  python3 _tools/seed_errors.py score --key /tmp/key.json --report review.md
+  python3 _tools/seed_errors.py score --key .work/key.json --report .work/review.md
 
 種類（--kinds。既定は number。1 行に入れる誤りは 1 つ）:
   number     数値の書き換え

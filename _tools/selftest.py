@@ -6,8 +6,12 @@
 検査すること:
   setup   : 見本の答えと、対象 3 × 始め方 4 の 12 通りで setup.py が通り、未展開の記法が残らない。
             始め方ごとの節が、その始め方のときだけ出る。既存の見本の見出しが改修前から消えていない
+  plans   : setup が計画を 04_plans/<日付>_<テーマ>_v0-1-0/ に作る（直下には作らない）。plans.py の new・list・current が、
+            規則に合わない名前、進行中の二重、壊れた行で止まる／壊れない。旧い構成（直下の仕様）は直下を返す
   checks  : check_cases.py・check_skill.py・check_spec.py が、正例で合格、負例で不合格になる
-  cycle   : cycle.py が会話と評価を 04_logs/ に移し、移した会話を conv.py で引ける
+  cycle   : cycle.py close が今の計画を「締め」にし、cases.csv の写しを cases-result.csv に残して直下を未実行に戻す
+            （会話・引き継ぎ・評価の記録は移さない）。start が次の版を「承認待ち」で作り（版の既定は末尾を上げる）、
+            plans.py approve が PLAN.md を仕様のファイルにして「進行中」にする。未記入の PLAN.md の承認、二重の start、承認待ちの close は止まる
   adopt   : adopt.py が既存の CLAUDE.md・README.md・settings.json を上書きせず、仕組みを置く
   doctor  : doctor.py が、成果物の別リポジトリ（03_outputs/<名前>/.git と 03_outputs/.git）を外側が追跡している、
             または .gitignore に入れていないときに NG にし、正しい形では OK にする。
@@ -26,6 +30,7 @@
   python3 _tools/selftest.py              # すべて
   python3 _tools/selftest.py setup checks # 一部だけ
 """
+import datetime
 import json
 import os
 import re
@@ -89,6 +94,14 @@ def setup_into(tmp, answers, name):
     return out, r
 
 
+def pdir(out):
+    """setup の出力の「今の計画のフォルダ」（04_plans/<日付>_<テーマ>_v0-1-0/）。なければ out 自身。"""
+    sys.path.insert(0, str(TOOLS))
+    import plans
+    d = plans.current_plan_dir(out)
+    return d if d is not None else Path(out)
+
+
 def headings(path):
     return [l for l in path.read_text(encoding="utf-8").splitlines()
             if re.match(r"^#{1,3} ", l) and not l.startswith("# ")]
@@ -110,8 +123,9 @@ def t_setup(tmp):
     print("setup：改修前の見出しが残っている（browser-game・contract-review）")
     base = json.loads((TOOLS / "selftest_baseline.json").read_text(encoding="utf-8"))
     for key, hs in base.items():
-        ex, name = key.split("/")
-        p = tmp / f"ex-{ex}" / name
+        ex, name = key.split("/", 1)
+        base_dir = tmp / f"ex-{ex}"
+        p = base_dir / name.replace("<PLAN>", pdir(base_dir).name)
         missing = [h for h in hs if p.exists() and h not in headings(p)] if p.exists() else ["（ファイルがない）"]
         ok(not missing, f"{key} の見出し {len(hs)} 個が残る {missing[:3]}")
 
@@ -123,24 +137,140 @@ def t_setup(tmp):
             if not ok(r.returncode == 0, f"{tag} で setup.py が通る" + (f"（{r.stderr.strip()[:160]}）" if r.returncode else "")):
                 continue
             files = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
-            need = {doc, "KICKOFF.md", "PROGRESS.md", "DECISIONS.md"}
+            pd = pdir(out)
+            pl = pd.relative_to(out).as_posix()
+            need = {f"{pl}/{doc}", f"{pl}/KICKOFF.md", f"{pl}/PROGRESS.md", "DECISIONS.md"}
             need |= {"LEDGER.csv"} if kind == "knowledge" else set()
             need |= {"05_evals/cases.csv"} if kind == "craft" else set()
             others = set(KINDS.values()) - {doc}
-            ok(need <= files and not (others & files), f"{tag} のファイル: {sorted(need - files) or 'すべてある'}")
+            ok(need <= files and not (others & {Path(f).name for f in files}) and not ({doc, "KICKOFF.md", "PROGRESS.md"} & files),
+               f"{tag} のファイル（計画のフォルダ {pl}）: {sorted(need - files) or 'すべてある'}")
             text = "\n".join((out / f).read_text(encoding="utf-8") for f in files if f.endswith(".md"))
             ok(not LEFTOVER.search(text), f"{tag} に未展開の記法がない")
-            spec = (out / doc).read_text(encoding="utf-8")
+            spec = (pd / doc).read_text(encoding="utf-8")
             wrong = [m for md, m in MODE_MARK.items() if (m in spec) != (md == mode)]
             ok(not wrong, f"{tag} の {doc} の始め方の節が正しい {wrong}")
             ok("## 始め方" in spec, f"{tag} の {doc} に「## 始め方」がある")
             m1 = [l for l in spec.splitlines() if l.startswith("| M1 |")]
             ok(len(m1) == 1, f"{tag} の {doc} に M1 がちょうど 1 行ある（{len(m1)} 行）")
-            kick = (out / "KICKOFF.md").read_text(encoding="utf-8") + (out / "PROGRESS.md").read_text(encoding="utf-8")
+            kick = (pd / "KICKOFF.md").read_text(encoding="utf-8") + (pd / "PROGRESS.md").read_text(encoding="utf-8")
             clash = [w for w in M1_STALE if w in kick or w in spec]
             key = M1_KEY.get(mode)
             same = key is None or (m1 and key in m1[0] and key in kick)
             ok(not clash and same, f"{tag} の KICKOFF・PROGRESS・人の確認点が {doc} の M1 と食い違わない {clash or ('' if same else key)}")
+
+
+def t_plans(tmp):
+    """plans.py と、setup が計画を 04_plans/ のサブフォルダに作ること（SPEC の A1）。"""
+    print("plans：setup が計画のフォルダに作る（制作）")
+    out, r = setup_into(tmp, json.loads((ROOT / "_examples" / "answers" / "browser-game.json").read_text(encoding="utf-8")), "pl")
+    pd = pdir(out)
+    name_re = re.compile(r"^\d{6}_[a-z0-9]+(-[a-z0-9]+)*_v\d+-\d+-\d+$")
+    ok(r.returncode == 0 and pd != out and pd.parent == out / "04_plans" and bool(name_re.match(pd.name)),
+       f"計画のフォルダが命名規則どおりにできる {pd.name}")
+    ok(all((pd / n).is_file() for n in ("SPEC.md", "PROGRESS.md", "KICKOFF.md")), "仕様・PROGRESS.md・KICKOFF.md が計画のフォルダの中にある")
+    ok(not any((out / n).exists() for n in ("SPEC.md", "BRIEF.md", "PLAYBOOK.md", "PROGRESS.md", "KICKOFF.md")),
+       "直下に仕様のファイル・PROGRESS.md・KICKOFF.md がない")
+    ok((out / "DECISIONS.md").is_file(), "DECISIONS.md は直下にある（版をまたぐ台帳）")
+    rows = run(TOOLS / "plans.py", "list", "--root", out).stdout.splitlines()
+    ok(len(rows) == 1 and rows[0].startswith("進行中") and pd.name in rows[0], f"04_plans/README.md の「進行中」が 1 行 {rows}")
+    ok(run(TOOLS / "plans.py", "current", "--root", out).stdout.strip() == f"04_plans/{pd.name}", "plans.py current が今の計画のフォルダを返す")
+    ok(f"04_plans/{pd.name}/" in (pd / "KICKOFF.md").read_text(encoding="utf-8"), "KICKOFF.md に計画のフォルダが書かれる")
+    ok(run(TOOLS / "check_spec.py", pd / "SPEC.md").returncode == 1, "check_spec：記入前の仕様は不合格（計画のフォルダの中でも）")
+    r = run(TOOLS / "setup.py", "--answers", out / "_examples" / "answers" / "current.json", "--out", out)
+    ok(r.returncode == 1 and "セットアップ済み" in r.stderr + r.stdout, "計画のフォルダができた後の setup は --force なしで止まる")
+    r = run(TOOLS / "setup.py", "--answers", out / "_examples" / "answers" / "current.json", "--out", out, "--force")
+    ok(r.returncode == 0 and len(list((out / "04_plans").iterdir())) == 2 and bool(list(pd.glob("pre-setup-*/SPEC.md"))),
+       "--force は計画のフォルダを増やさず、上書き前の写しを計画のフォルダの pre-setup-*/ に置く")
+
+    print("plans：new・current の負例")
+    t = tmp / "pl2"
+    (t / "04_plans").mkdir(parents=True)
+    shutil.copy2(ROOT / "04_plans" / "README.md", t / "04_plans" / "README.md")
+    ok(run(TOOLS / "plans.py", "current", "--root", t).returncode == 1, "計画がなければ current は終了コード 1")
+    ok(run(TOOLS / "plans.py", "new", "--slug", "game-ui", "--date", "261206", "--root", t).returncode == 0, "new が計画を作る")
+    for tag, args in {"進行中がすでにある": ["--slug", "other", "--date", "261206"],
+                      "テーマに大文字": ["--slug", "Bad", "--date", "261206", "--status", "締め"],
+                      "テーマに下線": ["--slug", "bad_slug", "--date", "261206", "--status", "締め"],
+                      "日付が 6 桁でない": ["--slug", "ok", "--date", "2612", "--status", "締め"],
+                      "状態が不正": ["--slug", "ok", "--date", "261206", "--status", "完了"]}.items():
+        ok(run(TOOLS / "plans.py", "new", *args, "--root", t).returncode != 0, f"new：{tag}と止まる")
+    ok(run(TOOLS / "plans.py", "new", "--slug", "old", "--date", "261101", "--status", "締め", "--root", t).returncode == 0
+       and len(run(TOOLS / "plans.py", "list", "--root", t).stdout.splitlines()) == 2, "締めの計画は、進行中があっても足せる")
+    sys.path.insert(0, str(TOOLS))
+    import plans
+    rd = t / "04_plans" / "README.md"
+    rd.write_text(rd.read_text(encoding="utf-8") + "| 壊れた行 | build |\n", encoding="utf-8")
+    ok(any("_bad" in x for x in plans.read_rows(t)) and plans.current_plan_dir(t) is not None, "列が足りない行は _bad として読まれ、今の計画の解決は壊れない")
+    leg = tmp / "pl3"
+    leg.mkdir()
+    ok(plans.current_plan_dir(leg) is None, "仕様もない空のフォルダは None")
+    (leg / "SPEC.md").write_text("# s\n", encoding="utf-8")
+    ok(plans.current_plan_dir(leg) == leg, "旧い構成（直下に仕様）は、直下を返す（移行期の互換）")
+
+
+    print("plans：見本の答え 6 つは PLAN_SLUG を持つ／3 型で計画のフォルダができる")
+    for af in sorted((ROOT / "_examples" / "answers").glob("*.json")):
+        if af.name == "current.json":
+            continue
+        ans = json.loads(af.read_text(encoding="utf-8"))
+        ok(bool(re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", ans.get("PLAN_SLUG", ""))), f"{af.name} に PLAN_SLUG がある（{ans.get('PLAN_SLUG')}）")
+    for ex, doc in (("browser-game", "SPEC.md"), ("contract-review", "BRIEF.md"), ("expense-check-skill", "PLAYBOOK.md")):
+        o, r = setup_into(tmp, json.loads((ROOT / "_examples" / "answers" / f"{ex}.json").read_text(encoding="utf-8")), f"t3-{ex}")
+        d = pdir(o)
+        ok(r.returncode == 0 and d != o and d.name.split("_")[1] == json.loads(
+            (ROOT / "_examples" / "answers" / f"{ex}.json").read_text(encoding="utf-8"))["PLAN_SLUG"]
+           and all((d / n).is_file() for n in (doc, "PROGRESS.md", "KICKOFF.md"))
+           and not any((o / n).exists() for n in (doc, "PROGRESS.md", "KICKOFF.md")),
+           f"{ex}: 仕様・PROGRESS.md・KICKOFF.md が計画のフォルダにあり、直下にない")
+
+    print("plans：doctor が 04_plans/README.md の表の崩れを NG にする（D19）")
+    dr = tmp / "dr"
+    shutil.copytree(ROOT, dr, ignore=shutil.ignore_patterns(".git", ".work", "__pycache__"))
+    git(dr, "init", "-q")
+    ok(run(dr / "_tools" / "setup.py", "--answers", ROOT / "_examples" / "answers" / "browser-game.json").returncode == 0, "（準備）作業用コピーで setup")
+    def doc_ng(root):
+        o = subprocess.run([sys.executable, str(root / "_tools" / "doctor.py"), "--root", str(root)], capture_output=True, text=True).stdout
+        return [l.strip() for l in o.splitlines() if l.startswith("  NG")]
+    base_ng = doc_ng(dr)
+    ok(len(base_ng) == 1 and "合格条件の点検" in base_ng[0], f"表が正しければ、NG は合格条件の点検の 1 件だけ {base_ng}")
+    rd = dr / "04_plans" / "README.md"
+    good = rd.read_text(encoding="utf-8")
+    pf = pdir(dr).name
+    breaks = {"列が足りない行": good + "| 壊れた行 | build |\n",
+              "状態が不正": good.replace("| 進行中 |", "| 完了 |"),
+              "フォルダ名が規則違反": good.replace(pf, "BadName"),
+              "フォルダが実在しない": good.replace(pf, "200101_ghost_v0-1-0"),
+              "進行中が 2 つ": good + "| 261207_second_v0-1-0 | build | 進行中 | 2026-12-07 | 二つ目 |\n",
+              "進行中がない": good.replace("| 進行中 |", "| 締め |")}
+    for tag, body in breaks.items():
+        rd.write_text(body, encoding="utf-8")
+        ng = doc_ng(dr)
+        ok(len(ng) > len(base_ng), f"表の点検：{tag}で NG が増える（{len(ng)} 件）")
+    rd.write_text(good, encoding="utf-8")
+    ok(len(doc_ng(dr)) == 1, "表を元に戻すと NG は 1 件に戻る")
+
+    print("plans：承認待ちの間、doctor は仕様の点検を注意にとどめ、承認の後は点検に戻る（D12）")
+    ok(run(dr / "_tools" / "cycle.py", "close", "--apply").returncode == 0 and run(dr / "_tools" / "cycle.py", "start").returncode == 0,
+       "（準備）close --apply と start で承認待ちの計画を作る")
+    o = subprocess.run([sys.executable, str(dr / "_tools" / "doctor.py"), "--root", str(dr)], capture_output=True, text=True).stdout
+    ok("計画は承認待ち" in o and not doc_ng(dr), f"承認待ち：「注意 計画は承認待ち」が出て、NG は 0 件 {doc_ng(dr)}")
+    pl_ = pdir(dr) / "PLAN.md"
+    pl_.write_text(re.sub(r"\[要記入[^\]]*\]", "記入済み 1（確認：試し）", pl_.read_text(encoding="utf-8")), encoding="utf-8")
+    ok(run(dr / "_tools" / "plans.py", "approve", "--root", dr).returncode == 0 and not doc_ng(dr),
+       f"承認の後は、仕様のファイルの点検に戻り、記入済みなら NG は 0 件 {doc_ng(dr)}")
+
+    print("plans：harvest の「テンプレートか」の判定と、adopt の配布一覧")
+    sys.path.insert(0, str(TOOLS))
+    import harvest
+    h1 = git_repo(tmp / "h1", {"04_plans/README.md": (ROOT / "04_plans" / "README.md").read_text(encoding="utf-8")})
+    ok(harvest.is_template(h1), "計画の行がない（表が空）→ テンプレート")
+    run(TOOLS / "plans.py", "new", "--slug", "x", "--date", "261206", "--root", h1)
+    ok(not harvest.is_template(h1), "計画の行がある → テンプレートではない")
+    h2 = git_repo(tmp / "h2", {"SPEC.md": "# s\n"})
+    ok(not harvest.is_template(h2), "旧い構成（直下に仕様）→ テンプレートではない（互換）")
+    adopt_src = (TOOLS / "adopt.py").read_text(encoding="utf-8")
+    ok('"04_plans/README.md"' in adopt_src and (ROOT / "04_plans" / "README.md").is_file(), "adopt の配布一覧に 04_plans/README.md がある")
 
 
 def t_checks(tmp):
@@ -203,7 +333,7 @@ def copy_template(dest):
     """テンプレートの仕組みだけを一時フォルダに写す（試しのプロジェクト）。"""
     for d in ("_tools", "_templates", "_examples/hearing"):
         shutil.copytree(ROOT / d, dest / d)
-    for d in ("02_conversations", "05_evals", "04_logs", "06_handoff"):
+    for d in ("02_conversations", "05_evals", "04_plans", "06_handoff"):
         (dest / d).mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / d / "README.md", dest / d / "README.md")
     return dest
@@ -221,7 +351,6 @@ def t_cycle(tmp):
     ok(r1.returncode == 0 and r2.returncode == 0, "cycle：会話の記録を 2 件作る")
     (proj / "05_evals" / "0101-01_run").mkdir()
     (proj / "05_evals" / "0101-01_run" / "README.md").write_text("実行の記録\n", encoding="utf-8")
-    (proj / "PLAN.md").write_text("# 計画\n", encoding="utf-8")
     cases = proj / "05_evals" / "cases.csv"
     cases.write_text("id,kind,input,expected,result,evidence,note\n"
                      "C-01,正例,a,b,合格,0101-01_run/README.md,\n"
@@ -240,68 +369,105 @@ def t_cycle(tmp):
     ok(run(T / "handoff.py", "latest").stdout.strip() == "06_handoff/0101-02_second.md", "latest が最新（同日は連番の大きいほう）を返す")
 
     print("cycle：試し（--apply なし）では何も変えない")
-    before = sorted(p.relative_to(proj).as_posix() for p in proj.rglob("*") if p.is_file())
-    r = run(T / "cycle.py", "close", "v0-0-1", "--keep", "0101-02")
-    after = sorted(p.relative_to(proj).as_posix() for p in proj.rglob("*") if p.is_file())
-    ok(r.returncode == 0 and before == after, "close の試しでファイルが変わらない")
+    snap = lambda: sorted((p.relative_to(proj).as_posix(), p.read_bytes()) for p in proj.rglob("*") if p.is_file())
+    before = snap()
+    r = run(T / "cycle.py", "close")
+    ok(r.returncode == 0 and before == snap(), "close の試しでファイルが変わらない")
 
-    print("cycle：--apply で締める")
-    r = run(T / "cycle.py", "close", "v0-0-1", "--keep", "0101-02", "--apply")
-    log = proj / "04_logs" / "v0-0-1"
+    print("cycle：--apply で今の計画を締める（会話・引き継ぎ・評価の記録は移さない）")
+    pf = pdir(proj)
+    first = pf.name
+    cases_before = cases.read_bytes()
+    r = run(T / "cycle.py", "close", "--apply")
     ok(r.returncode == 0, "close --apply が通る" + (f"（{r.stderr.strip()[:120]}）" if r.returncode else ""))
-    ok((log / "PLAYBOOK.v0-0-1.md").exists() and (proj / "PLAYBOOK.md").exists(), "仕様のファイルは写し（直下に残る）")
-    ok((log / "PLAN.md").exists() and not (proj / "PLAN.md").exists(), "PLAN.md は移る")
-    ok((log / "conversations" / "0101-01_first-talk.md").exists(), "会話の記録が移る")
-    ok((proj / "02_conversations" / "0101-02_keep-talk.md").exists(), "--keep の会話は直下に残る")
-    ok((log / "evals" / "0101-01_run" / "README.md").exists() and (proj / "05_evals" / "cases.csv").exists(),
-       "実行記録は移り、cases.csv は残る")
-    ok((log / "README.md").exists(), "04_logs/v0-0-1/README.md ができる")
-    ok((log / "handoff" / "0101-02_second.md").exists() and not (proj / "06_handoff" / "0101-02_second.md").exists()
-       and (proj / "06_handoff" / "README.md").exists(), "06_handoff/ のメモは移り、README.md は残る")
+    rows = run(T / "plans.py", "list", "--root", proj).stdout.splitlines()
+    ok(len(rows) == 1 and rows[0].startswith("締め"), f"表は 1 行で状態が「締め」 {rows}")
+    ok((pf / "cases-result.csv").exists() and (pf / "cases-result.csv").read_bytes() == cases_before, "cases.csv の写しが cases-result.csv として計画のフォルダに残る（締めた時点のまま）")
+    ok((pf / "PLAYBOOK.md").exists() and (pf / "PROGRESS.md").exists(), "締めた計画のフォルダの仕様・PROGRESS.md はそのまま")
+    ok((proj / "02_conversations" / "0101-01_first-talk.md").exists() and (proj / "02_conversations" / "0101-02_keep-talk.md").exists(),
+       "会話の記録は移らない（直下に残る）")
+    ok((proj / "06_handoff" / "0101-02_second.md").exists() and (proj / "05_evals" / "0101-01_run" / "README.md").exists(),
+       "引き継ぎのメモと評価の実行記録は移らない")
+    ok(not (proj / "04_logs").exists(), "04_logs/ は作らない（この版では使わない）")  # cpt-legacy
     h3 = run(T / "handoff.py", "new", "after", "--date", "0101")
-    ok(h3.stdout.strip() == "06_handoff/0101-03_after.md", f"締めた版のメモと番号が重ならない（{h3.stdout.strip()}）")
+    ok(h3.stdout.strip() == "06_handoff/0101-03_after.md", f"メモの番号は続く（{h3.stdout.strip()}）")
     (proj / "06_handoff" / "0101-03_after.md").unlink()
-    ok(run(T / "check_cases.py", log / "evals" / "cases.csv").returncode == 0, "写しの cases.csv は、移した証拠を指して合格のまま")
     body = cases.read_text(encoding="utf-8")
-    ok(body.count("未実行") == 3 and "合格" not in body.replace("前の版 v0-0-1: 合格", "") and "前の版 v0-0-1" in body,
+    ok(body.count("未実行") == 3 and "合格" not in body.replace("前の版 v0-1-0: 合格", "") and "前の版 v0-1-0" in body,
        "直下の cases.csv は未実行に戻り、前の版の結果は note に残る")
     r = run(T / "check_cases.py", cases)
     ok(r.returncode == 1 and "証拠のパスがない" not in r.stdout, "直下は「未実行」で止まり、消えた証拠のパスでは落ちない")
-    ok(run(T / "cycle.py", "close", "v0-0-1").returncode == 1, "同じ名前で 2 回締めると止まる（負例）")
-
-    print("cycle：移した会話を conv.py で引ける")
+    ok(run(T / "cycle.py", "close", "--apply").returncode == 1, "進行中の計画がないと close は止まる（負例）")
     r = run(T / "conv.py", "show", "0101-01", "1")
-    ok(r.returncode == 0 and "ZQX" in r.stdout, "conv.py show で移した記録を表示できる")
-    r = run(T / "conv.py", "find", "ZQX")
-    ok("0101-01 Q1" in r.stdout, "conv.py find で移した記録を見つける")
-    r = run(T / "conv.py", "new", "third", "--date", "0101")
-    ok(r.stdout.strip().endswith("0101-03_third.md"), f"移した記録と番号が重ならない（{r.stdout.strip()}）")
+    ok(r.returncode == 0 and "ZQX" in r.stdout, "会話の記録は、締めた後も conv.py show で引ける")
 
-    print("cycle：版の途中で作ったフォルダに --merge で足す")
-    pre = proj / "04_logs" / "v0-0-2"
-    pre.mkdir()
-    (pre / "README.md").write_text("先に置いた計画の説明\n", encoding="utf-8")
-    ok(run(T / "cycle.py", "close", "v0-0-2").returncode == 1, "既存のフォルダには --merge なしでは足さない（負例）")
-    r = run(T / "cycle.py", "close", "v0-0-2", "--merge", "--keep", "0101-02", "--apply")
-    ok(r.returncode == 0 and (pre / "README_cycle.md").exists()
-       and (pre / "README.md").read_text(encoding="utf-8") == "先に置いた計画の説明\n", "--merge で既存の README.md を残して足す")
-    ok(cases.read_text(encoding="utf-8").count("前の版 v0-0-1: 合格") == 3,
+    print("cycle：次の計画を承認待ちで始める（D12・D24）")
+    r = run(T / "cycle.py", "start")
+    ok(r.returncode == 0, "start が通る" + (f"（{r.stderr.strip()[:120]}）" if r.returncode else ""))
+    nxt = pdir(proj)
+    ok(nxt.name == first.replace("v0-1-0", "v0-1-1"), f"版の既定は末尾を 1 つ上げる（{nxt.name}）")
+    rows = run(T / "plans.py", "list", "--root", proj).stdout.splitlines()
+    ok(len(rows) == 2 and rows[0].startswith("締め") and rows[1].startswith("承認待ち"), f"前が「締め」、次が「承認待ち」 {[x.split(chr(0x3000))[0] for x in rows]}")
+    plan = nxt / "PLAN.md"
+    ptext = plan.read_text(encoding="utf-8") if plan.exists() else ""
+
+    def section(text, title):
+        m = re.search(rf"^## (?:\d+\.\s*)?{title}[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+        return m.group(1).strip() if m else ""
+
+    prev_rules = section((pf / "PLAYBOOK.md").read_text(encoding="utf-8"), "承認が必要な操作")
+    ok("コミットの方針" in prev_rules and section(ptext, "承認が必要な操作") == prev_rules,
+       "PLAN.md が、前の仕様の「承認が必要な操作」とコミットの方針を引き継ぐ")
+    ok(plan.exists() and "{{" not in ptext and f"04_plans/{first}/" in ptext, "PLAN.md ができ、前の計画のフォルダを指す")
+    pg = (nxt / "PROGRESS.md").read_text(encoding="utf-8") if (nxt / "PROGRESS.md").exists() else ""
+    ok("計画づくり（承認待ち" in pg, "新しい計画のフォルダに PROGRESS.md ができ、現在地が承認待ちになる")
+    ok(not (nxt / "PLAYBOOK.md").exists(), "承認の前は、仕様のファイルがない")
+    ok(run(T / "cycle.py", "start").returncode == 1, "承認待ちがあると start は止まる（負例）")
+    ok(run(T / "cycle.py", "close", "--apply").returncode == 1, "承認待ちの計画は close できない（負例）")
+    r = run(T / "status.py", "--root", proj)
+    ok(r.returncode == 0 and r.stdout.splitlines()[0].startswith("仕様：承認待ち（04_plans/") and "PLAN.md" in r.stdout.splitlines()[0],
+       f"status の 1 行目が「承認待ち」 {r.stdout.splitlines()[:1]}")
+
+    print("cycle：承認（plans.py approve。D25）")
+    r = run(T / "plans.py", "approve", "--root", proj)
+    ok(r.returncode == 1 and "未記入" in r.stderr + r.stdout and plan.exists(), "未記入が残る PLAN.md は承認できない（負例）")
+    plan.write_text(re.sub(r"\[要記入[^\]]*\]", "記入済み 1（確認：試し）", ptext), encoding="utf-8")
+    r = run(T / "plans.py", "approve", "--root", proj)
+    spec = nxt / "PLAYBOOK.md"
+    ok(r.returncode == 0 and spec.exists() and not plan.exists(), "approve で PLAN.md が同じフォルダの仕様のファイル（PLAYBOOK.md）になる" + (f"（{r.stderr.strip()[:100]}）" if r.returncode else ""))
+    rows = run(T / "plans.py", "list", "--root", proj).stdout.splitlines()
+    ok(len(rows) == 2 and rows[0].startswith("締め") and rows[1].startswith("進行中"), "承認の後は、次の計画が「進行中」")
+    ok(f"承認済み（{datetime.date.today().isoformat()}）" in spec.read_text(encoding="utf-8"), "承認の状態の表に承認の日が入る")
+    ok(section(spec.read_text(encoding="utf-8"), "承認が必要な操作") == prev_rules, "承認の後の仕様にも、承認の決まりが残る")
+    pg2 = (nxt / "PROGRESS.md").read_text(encoding="utf-8")
+    ok("承認待ち" not in pg2 and "進行中（承認済み" in pg2 and "最初のマイルストーンに着手" in pg2, "承認の後、PROGRESS.md の現在地が「進行中」に直る")
+    ok(run(T / "check_spec.py").returncode == 0, "check_spec（引数なし）が、承認された PLAN.md の 6 節の合格条件を読んで合格する")
+    ok(run(T / "plans.py", "approve", "--root", proj).returncode == 1, "承認待ちがないと approve は止まる（負例）")
+
+    print("cycle：評価をやり直さずに締め直す／版の上げ方")
+    r = run(T / "cycle.py", "close", "--apply")
+    ok(r.returncode == 0 and cases.read_text(encoding="utf-8").count("前の版 v0-1-0: 合格") == 3,
        "評価をやり直さずに締め直しても、直下の cases.csv の前の版への参照は消えない")
-
-    print("cycle：次の計画を始める")
-    r = run(T / "cycle.py", "start", "v0-0-3")
-    plan = proj / "PLAN.md"
-    ok(r.returncode == 0 and plan.exists() and "{{" not in plan.read_text(encoding="utf-8")
-       and "04_logs/v0-0-2/" in plan.read_text(encoding="utf-8"), "start で PLAN.md ができ、最後に締めた記録を指す")
-    ok(run(T / "cycle.py", "start", "v0-0-4").returncode == 1, "PLAN.md があると start は止まる（負例）")
+    r = run(T / "cycle.py", "start", "--minor")
+    ok(r.returncode == 0 and pdir(proj).name == first.replace("v0-1-0", "v0-2-0"), f"--minor は中の番号を上げる（{pdir(proj).name}）")
+    sys.path.insert(0, str(TOOLS))
+    import plans as pl
+    ok([pl.next_version("v0-1-9"), pl.next_version("v0-1-9", "minor"), pl.next_version("v0-1-9", "major")] == ["v0-1-10", "v0-2-0", "v1-0-0"],
+       "next_version：末尾・中・上")
+    try:
+        pl.next_version("0.1.0")
+        bad = False
+    except ValueError:
+        bad = True
+    ok(bad, "next_version：形が違う版は止まる（負例）")
 
 
 def t_adopt(tmp):
     tgt = tmp / "existing"
-    (tgt / ".claude" / "skills" / "verify").mkdir(parents=True)
+    (tgt / ".claude" / "skills" / "cpt-verify").mkdir(parents=True)
     keep = {"CLAUDE.md": "# 既存のルール\n- テストは pytest\n", "README.md": "# 既存の README\n",
             ".claude/settings.json": json.dumps({"permissions": {"allow": ["Bash(pytest*)"]}}),
-            ".claude/skills/verify/SKILL.md": "---\nname: verify\ndescription: 既存の同名スキル\n---\n",
+            ".claude/skills/cpt-verify/SKILL.md": "---\nname: cpt-verify\ndescription: 既存の同名スキル\n---\n",
             ".gitignore": "node_modules/\n", ".claude/hooks/config.json": '{"record_check": "off"}'}
     for f, body in keep.items():
         (tgt / f).parent.mkdir(parents=True, exist_ok=True)
@@ -316,7 +482,7 @@ def t_adopt(tmp):
     print("adopt：--apply --link")
     r = run(TOOLS / "adopt.py", "--target", tgt, "--apply", "--link")
     ok(r.returncode == 0, "adopt.py --apply が通る" + (f"（{r.stderr.strip()[:120]}）" if r.returncode else ""))
-    for f in ("README.md", ".claude/settings.json", ".claude/skills/verify/SKILL.md", ".claude/hooks/config.json"):
+    for f in ("README.md", ".claude/settings.json", ".claude/skills/cpt-verify/SKILL.md", ".claude/hooks/config.json"):
         ok((tgt / f).read_text(encoding="utf-8") == snap[f], f"既存の {f} を上書きしない")
     claude = (tgt / "CLAUDE.md").read_text(encoding="utf-8")
     ok(claude.startswith(snap["CLAUDE.md"]) and "@CLAUDE.template.md" in claude, "既存の CLAUDE.md は残し、取り込みの 1 行だけ足す")
@@ -324,19 +490,33 @@ def t_adopt(tmp):
     ok(gi.startswith("node_modules/") and gi.count("node_modules/") == 1 and ".env" in gi, ".gitignore は足りない行だけ足す")
     ok("build/" not in gi and "*.mp4" not in gi and "build/" in r.stdout, ".gitignore に汎用の行（build/ など）は足さず、表示だけする")
     for f in ("CLAUDE.template.md", "HISTORY.md", "_tools/setup.py", "_templates/_PLAYBOOK.md",
-              ".claude/skills/milestone/SKILL.md", ".claude/agents/reviewer.md", ".claude/settings.template.json",
-              "04_logs/README.md", "_examples/hearing/questions.json"):
+              ".claude/skills/cpt-milestone/SKILL.md", ".claude/agents/reviewer.md", ".claude/settings.template.json",
+              "04_plans/README.md", "_examples/hearing/questions.json",
+              "00_references/README.md", "01_docs/README.md", "03_outputs/README.md"):
         ok((tgt / f).exists(), f"{f} を置く")
+    ok("00_references/*" in gi and "!00_references/README.md" in gi, ".gitignore に 00_references/ の中身を無視する 2 行を足す")
+    ok(not (tgt / "04_logs").exists(), "04_logs/ は置かない（この版では使わない）")  # cpt-legacy
     ok("足りないもの" in r.stdout, "既存の settings.json に足りない権限を表示する")
     for f in (".claude/hooks/session_start.py", ".claude/hooks/record_prompt.py", ".claude/hooks/check_record.py",
-              ".claude/hooks/_hooklib.py", ".claude/publish-allow.txt", ".claude/skills/go/SKILL.md"):
+              ".claude/hooks/_hooklib.py", ".claude/publish-allow.txt", ".claude/skills/cpt-go/SKILL.md"):
         ok((tgt / f).exists(), f"{f} を置く")
     ok(not list((tgt / ".claude" / "hooks").rglob("*.pyc")), "フックの __pycache__ は写さない")
-    ok(".work/" in gi.splitlines() and "02_conversations/.pending/" in gi.splitlines(), ".gitignore に .work/ と控えの置き場を足す")
+    ok(".work/" in gi.splitlines() and not any(".pending" in l or "_to_delete" in l for l in gi.splitlines()), ".gitignore に .work/ を足す（控えも写しも .work/ の下）")
     ok(all(w in r.stdout for w in ("hooks", "SessionStart", "check_record.py")), "既存の settings.json にフックの節がないと、足りないフックを案内する")
     r2 = run(TOOLS / "adopt.py", "--target", tgt, "--apply", "--link")
     ok(r2.returncode == 0 and (tgt / "CLAUDE.md").read_text(encoding="utf-8").count("@CLAUDE.template.md") == 1,
        "2 回目は何も重ねない（取り込みの行は 1 つのまま）")
+
+    print("adopt：直した CLAUDE.template.md は、写しを残して新しくする")
+    tf = tgt / "CLAUDE.template.md"
+    tf.write_text(tf.read_text(encoding="utf-8") + "\n目印の追記 QQT\n", encoding="utf-8")
+    r3 = run(TOOLS / "adopt.py", "--target", tgt, "--update")
+    ok("上書き" in "".join(l for l in r3.stdout.splitlines() if "CLAUDE.template.md" in l and "注意" not in l), "試しの表示で、上書きすることが分かる")
+    ok("消してよい" not in r3.stdout, "CLAUDE.md が取り込んでいる CLAUDE.template.md を「消してよい」と言わない")
+    r3 = run(TOOLS / "adopt.py", "--target", tgt, "--update", "--apply")
+    kept = list((tgt / ".work" / "backup").glob("adopt-backup-*/CLAUDE.template.md"))
+    ok(r3.returncode == 0 and "QQT" not in tf.read_text(encoding="utf-8") and any("QQT" in k.read_text(encoding="utf-8") for k in kept),
+       "上書きの前の写しが .work/backup/ に残る")
 
     print("adopt：テンプレートと同じ名前の別物があると止まる（負例）")
     for name, path, body in (("tools", "_tools/build.sh", "x\n"), ("history", "HISTORY.md", "# 自分の履歴\n")):
@@ -358,23 +538,23 @@ def t_adopt(tmp):
     af0.write_text(json.dumps(base_answers("build", "adopt"), ensure_ascii=False), encoding="utf-8")
     ok(run(own / "_tools" / "setup.py", "--answers", af0).returncode == 1, "--force なしの setup は止まる（負例）")
     r = run(own / "_tools" / "setup.py", "--answers", af0, "--force")
-    bks = sorted((own / "04_logs").glob("pre-setup-*"))
+    bks = sorted(own.glob("04_plans/*/pre-setup-*"))
     ok(r.returncode == 0 and bool(bks) and all((bks[0] / n).exists() and (bks[0] / n).read_text(encoding="utf-8") == f"# my {n}\n"
                                                 for n in ("SPEC.md", "PROGRESS.md")),
-       "--force の setup は、上書きする前の SPEC.md・PROGRESS.md を 04_logs/pre-setup-*/ に写す")
+       "--force の setup は、上書きする前の SPEC.md・PROGRESS.md を計画のフォルダの pre-setup-*/ に写す")
     ok((own / "DECISIONS.md").read_text(encoding="utf-8") == "# my DECISIONS.md\n", "DECISIONS.md は上書きしない")
 
     print("adopt：入れた後に setup（始め方＝後付け）が通る")
     af = tmp / "a.json"
     af.write_text(json.dumps(base_answers("build", "adopt"), ensure_ascii=False), encoding="utf-8")
     r = run(tgt / "_tools" / "setup.py", "--answers", af)
-    ok(r.returncode == 0 and "## 今の状態（後付け）" in (tgt / "SPEC.md").read_text(encoding="utf-8"),
+    ok(r.returncode == 0 and "## 今の状態（後付け）" in (pdir(tgt) / "SPEC.md").read_text(encoding="utf-8"),
        "後付けの SPEC.md ができる")
     ok(run(TOOLS / "adopt.py", "--target", ROOT).returncode == 1, "テンプレートそのものには入れない（負例）")
 
     print("adopt：テンプレートに git の履歴がないと、直したかを判定しないと知らせる")
     nogit = tmp / "tpl-nogit"
-    shutil.copytree(ROOT, nogit, ignore=shutil.ignore_patterns(".git", "__pycache__", "_to_delete"))
+    shutil.copytree(ROOT, nogit, ignore=shutil.ignore_patterns(".git", "__pycache__", ".work"))
     old2 = tmp / "old2"
     copy_template(old2)
     (old2 / "_tools" / "setup.py").write_text("# 古い版\n", encoding="utf-8")
@@ -387,7 +567,7 @@ def t_adopt(tmp):
         git(src_repo, "add", "-A"); git(src_repo, "commit", "-q", "-m", n)
     shallow = tmp / "tpl-shallow"
     subprocess.run(["git", "clone", "-q", "--depth", "2", f"file://{src_repo}", str(shallow)], env={**os.environ, **GIT_ENV}, capture_output=True)
-    shutil.copytree(ROOT, shallow, ignore=shutil.ignore_patterns(".git", "__pycache__", "_to_delete"), dirs_exist_ok=True)
+    shutil.copytree(ROOT, shallow, ignore=shutil.ignore_patterns(".git", "__pycache__", ".work"), dirs_exist_ok=True)
     r = run(shallow / "_tools" / "adopt.py", "--target", old2, "--update")
     ok(r.returncode == 0 and "判定できません" in r.stdout, "浅い clone のテンプレートも、判定できないと知らせる")
 
@@ -398,10 +578,13 @@ def t_adopt(tmp):
     (old / "_tools" / "setup.py").write_text("# 古い版\n", encoding="utf-8")
     (old / "_tools" / "my_check.py").write_text("# プロジェクトで足した検査\n", encoding="utf-8")
     (old / "CLAUDE.md").write_text("# 古い版のルール\n", encoding="utf-8")
-    (old / ".claude" / "skills" / "verify").mkdir(parents=True)
-    (old / ".claude" / "skills" / "verify" / "SKILL.md").write_text("---\nname: verify\ndescription: 直した版\n---\n", encoding="utf-8")
+    (old / ".claude" / "skills" / "cpt-verify").mkdir(parents=True, exist_ok=True)
+    (old / ".claude" / "skills" / "cpt-verify" / "SKILL.md").write_text("---\nname: cpt-verify\ndescription: 直した版\n---\n", encoding="utf-8")
+    old_name = OLD_SKILLS[1]  # 旧い版のスキル（改名前の名前のフォルダ）
+    (old / ".claude" / "skills" / old_name).mkdir(parents=True)
+    (old / ".claude" / "skills" / old_name / "SKILL.md").write_text("---\nname: x\ndescription: 旧い版\n---\n", encoding="utf-8")
     shutil.rmtree(old / "05_evals")  # 旧い版の形：番号が違う名前のフォルダだけがある
-    shutil.rmtree(old / "04_logs")
+    shutil.rmtree(old / "04_logs", ignore_errors=True)  # cpt-legacy
     (old / "04_evals").mkdir()
     (old / "05_logs").mkdir()
     (old / "_tools" / "check_spec.py").write_text((TOOLS / "check_spec.py").read_text(encoding="utf-8") + "\n", encoding="utf-8")
@@ -410,8 +593,11 @@ def t_adopt(tmp):
     ok(any("_tools/setup.py" in l for l in marked), "--update の試し：直したファイルに印を付ける")
     ok(not any("check_cases.py" in l for l in marked), "--update：足りないファイルを足すだけのものに印は付けない")
     ok(not any("check_spec.py" in l for l in marked), "--update：改行の違いだけのファイルに印は付けない")
-    ok(not (old / "_to_delete").exists(), "試しでは写しを作らない")
-    ok("git mv 04_evals 05_evals" in r0.stdout and "git mv 05_logs 04_logs" in r0.stdout, "旧い版のフォルダ名（04_evals・05_logs）があると、引き継ぎ方を案内する")
+    ok(not (old / ".work" / "backup").exists(), "試しでは写しを作らない")
+    table = [l for l in r0.stdout.splitlines() if "→" in l and "cpt-" + old_name in l]
+    ok(bool(table) and "/" + old_name in table[0], f"旧い名前のスキルがあると、改名の対応表を出す {table[:1]}")
+    ok(not any("cpt-" + OLD_SKILLS[6] in l and "→" in l for l in r0.stdout.splitlines()), "ない旧い名前は対応表に出さない")
+    ok("git mv 04_evals 05_evals" in r0.stdout and "git mv 05_logs 04_logs" in r0.stdout, "旧い版のフォルダ名（04_evals・05_logs）があると、引き継ぎ方を案内する")  # cpt-legacy
     (old / "04_evals").rmdir()
     (old / "05_logs").rmdir()
     ok(not (old / "05_evals").exists(), "試しでは、新しい名前のフォルダを作らない")
@@ -421,11 +607,13 @@ def t_adopt(tmp):
     ok((old / "_tools" / "setup.py").read_text(encoding="utf-8") == (TOOLS / "setup.py").read_text(encoding="utf-8")
        and (old / "_tools" / "check_cases.py").exists(), "テンプレートが持つファイルは新しくなり、足りないものは足される")
     ok((old / "_tools" / "my_check.py").exists(), "プロジェクトで足したファイルは消さない")
-    bk = sorted((old / "_to_delete").glob("adopt-backup-*/_tools/setup.py"))
-    ok(bool(bk) and bk[0].read_text(encoding="utf-8") == "# 古い版\n", "--update --apply：上書き前の写しを _to_delete/adopt-backup-*/ に残す")
+    bk = sorted((old / ".work" / "backup").glob("adopt-backup-*/_tools/setup.py"))
+    ok(bool(bk) and bk[0].read_text(encoding="utf-8") == "# 古い版\n", "--update --apply：上書き前の写しを .work/backup/adopt-backup-*/ に残す")
     ok((old / "CLAUDE.md").read_text(encoding="utf-8") == "# 古い版のルール\n", "--update では CLAUDE.md に取り込みの行を足さない")
-    ok("直した版" in (old / ".claude" / "skills" / "verify" / "SKILL.md").read_text(encoding="utf-8")
+    ok("直した版" in (old / ".claude" / "skills" / "cpt-verify" / "SKILL.md").read_text(encoding="utf-8")
        and "中身が違う" in r.stdout, "直した同名のスキルは上書きせず、違いを表示する")
+    ok((old / ".claude" / "skills" / old_name / "SKILL.md").exists() and (old / ".claude" / "skills" / ("cpt-" + old_name) / "SKILL.md").exists(),
+       "旧い名前のフォルダは消さず、新しい名前のスキルを足す")
 
 
 def gi_file(out, rel="03_outputs"):
@@ -473,17 +661,23 @@ def t_gitignore(tmp):
     ok("github/gitignore" not in g and "# ---- テンプレート:" in g and "__pycache__/" in g, "craft: テンプレートの .gitignore（言語別は使わない）")
     # 複製して改造: 複製元の .gitignore を優先。なければ通常の選び方に戻る
     pr = tmp / "fork"
-    (pr / "01_sources" / "orig").mkdir(parents=True)
-    (pr / "01_sources" / "orig" / ".gitignore").write_text("build/\n.env\nonly-upstream.cache\n", encoding="utf-8")
+    (pr / "01_docs" / "orig").mkdir(parents=True)
+    (pr / "01_docs" / "orig" / ".gitignore").write_text("build/\n.env\nonly-upstream.cache\n", encoding="utf-8")
     r = run(TOOLS / "gitignore.py", "--root", pr, "--dir", "03_outputs/fk", "--kind", "build", "--mode", "fork",
             "--upstream", "https://example.com/x/orig.git", "--langs", "Go")
     g = gi_file(pr, "03_outputs/fk") or ""
     ok("only-upstream.cache" in g and "github/gitignore" not in g and g.count("\n.env\n") == 1 and "secrets/" in g,
-       "fork: 複製元の .gitignore を優先し、秘密の行の足りない分だけ補う（URL から 01_sources/orig を見つける）")
+       "fork: 複製元の .gitignore を優先し、秘密の行の足りない分だけ補う（URL から 01_docs/orig を見つける）")
     r = run(TOOLS / "gitignore.py", "--root", pr, "--dir", "03_outputs/fk2", "--kind", "build", "--mode", "fork",
-            "--upstream", "01_sources/none", "--langs", "Go")
+            "--upstream", "01_docs/none", "--langs", "Go")
     ok("github/gitignore: Go" in (gi_file(pr, "03_outputs/fk2") or "") and "見つからない" in r.stdout,
        "fork で複製元に .gitignore がなければ、言語別に戻る")
+    leg = tmp / "fork-legacy"
+    (leg / OLD_SRC / "orig").mkdir(parents=True)
+    (leg / OLD_SRC / "orig" / ".gitignore").write_text("only-legacy.cache\n", encoding="utf-8")
+    run(TOOLS / "gitignore.py", "--root", leg, "--dir", "03_outputs/fk", "--kind", "build", "--mode", "fork",
+        "--upstream", "https://example.com/x/orig.git", "--langs", "Go")
+    ok("only-legacy.cache" in (gi_file(leg, "03_outputs/fk") or ""), "旧い版の資料のフォルダ（01_docs/ の旧名）にある複製元も見つける")  # cpt-legacy
     # 置き場所: 03_outputs/ の外・.. は作らない（作らないが、セットアップは成功）
     for t in ("このリポジトリそのもの", "src/app", "03_outputs/../x"):
         r = run(TOOLS / "gitignore.py", "--root", pr, "--dir", t, "--kind", "build")
@@ -497,9 +691,9 @@ def t_gitignore(tmp):
     r = run(TOOLS / "gitignore.py", "--root", pr, "--dir", "03_outputs/fk", "--langs", "Go")
     ok("作りません" in r.stdout and "only-upstream.cache" in (gi_file(pr, "03_outputs/fk") or ""), "すでにあるときは上書きしない")
     r = run(TOOLS / "gitignore.py", "--root", pr, "--dir", "03_outputs/fk", "--langs", "Go", "--kind", "build", "--force")
-    bks = list((pr / "04_logs").glob("pre-gitignore-*/**/.gitignore"))
+    bks = list((pr / ".work" / "backup").glob("pre-gitignore-*/**/.gitignore"))
     ok(len(bks) == 1 and "only-upstream.cache" in bks[0].read_text(encoding="utf-8")
-       and "github/gitignore: Go" in (gi_file(pr, "03_outputs/fk") or ""), "--force は元の版を 04_logs/ に写してから作り直す")
+       and "github/gitignore: Go" in (gi_file(pr, "03_outputs/fk") or ""), "--force は元の版を .work/backup/ に写してから作り直す")
     # ネットが使えないとき（取得の失敗）は同梱の写しに切り替わる。知らない言語はネットでも取れず、飛ばして続く
     env = {**os.environ, "GITIGNORE_OFFLINE": "0", "GITIGNORE_BASE_URL": "http://127.0.0.1:9/"}
     r = subprocess.run([sys.executable, TOOLS / "gitignore.py", "--root", pr, "--dir", "03_outputs/net", "--langs", "Rust,NoSuchLang"],
@@ -636,16 +830,16 @@ def t_doctor(tmp):
 
     # 03_outputs/ の外の入れ子: gitlink で追跡 → 注意（NG にしない）／追跡していない → 別リポジトリと表示だけ
     root = git_repo(tmp / "outside", {"README.md": "外側\n", ".gitignore": "03_outputs/\n"}, commit=False)
-    git_repo(root / "01_sources" / "x", {"a.txt": "a\n"})
-    git_repo(root / "01_sources" / "y", {"b.txt": "b\n"})
-    git(root, "add", "README.md", ".gitignore", "01_sources/x")
+    git_repo(root / "01_docs" / "x", {"a.txt": "a\n"})
+    git_repo(root / "01_docs" / "y", {"b.txt": "b\n"})
+    git(root, "add", "README.md", ".gitignore", "01_docs/x")
     git(root, "commit", "-q", "-m", "init")
-    gl = git(root, "ls-files", "-s", "01_sources/x").stdout
-    ok(gl.startswith("160000"), f"（準備）01_sources/x を外側が gitlink（160000）で追跡している: {gl.strip()[:40]}")
+    gl = git(root, "ls-files", "-s", "01_docs/x").stdout
+    ok(gl.startswith("160000"), f"（準備）01_docs/x を外側が gitlink（160000）で追跡している: {gl.strip()[:40]}")
     sec = doctor_section(root)
-    ok(sec_has(sec, "--", "注意", "01_sources/x") and not any("NG" in l for l in sec or ["NG"]),
-       "01_sources/ の入れ子を gitlink で追跡 → 注意の行（行頭は --）が出て、NG にならない")
-    ok(sec_has(sec, "--", "別リポジトリ", "01_sources/y") and not sec_has(sec, "--", "注意", "01_sources/y"),
+    ok(sec_has(sec, "--", "注意", "01_docs/x") and not any("NG" in l for l in sec or ["NG"]),
+       "01_docs/ の入れ子を gitlink で追跡 → 注意の行（行頭は --）が出て、NG にならない")
+    ok(sec_has(sec, "--", "別リポジトリ", "01_docs/y") and not sec_has(sec, "--", "注意", "01_docs/y"),
        "追跡していない入れ子 → 「別リポジトリ：<パス>」と表示だけ")
 
     # 外側が git でないときは、この節は表示だけ（NG にしない）
@@ -670,6 +864,7 @@ def t_harvest(tmp):
     (tpl / "_tools/new.py").write_text(RENAMED + "z = 2\n", encoding="utf-8")
     git(tpl, "add", "-A"); git(tpl, "commit", "-q", "-m", "v2")
     shutil.copy2(TOOLS / "harvest.py", tpl / "_tools" / "harvest.py") if (TOOLS / "harvest.py").exists() else None
+    shutil.copy2(TOOLS / "plans.py", tpl / "_tools" / "plans.py")  # harvest.py は同じフォルダの plans.py を読む
     prj = tmp / "prj"
     shutil.copytree(tpl, prj, ignore=shutil.ignore_patterns(".git"))
     (prj / "SPEC.md").write_text("# SPEC\n", encoding="utf-8")
@@ -801,7 +996,7 @@ STATUS_PROGRESS = """# PROGRESS.md — 試し
 ## 仮の前提
 （なし）
 """
-NO_SETUP_MSG = "セットアップ前です。/setup-project から始めてください"
+NO_SETUP_MSG = "セットアップ前です。/cpt-setup-project から始めてください"
 
 
 def status_lines(root, *extra):
@@ -820,7 +1015,7 @@ def t_status(tmp):
     """status.py の 5 行と、SessionStart フック。"""
     print("status：セットアップ直後の PROGRESS.md（ひな形から）")
     p1, r = setup_into(tmp, base_answers("build", "new"), "p1")
-    prog = (p1 / "PROGRESS.md").read_text(encoding="utf-8")
+    prog = (pdir(p1) / "PROGRESS.md").read_text(encoding="utf-8")
     ok("## 待ち" in prog and "| 種類 | 内容 | いつから | どこで聞いたか |" in prog
        and prog.index("## 待ち") < prog.index("## 仮の前提"), "status：PROGRESS のひな形に「## 待ち」の表が「## 仮の前提」の前にある")
     r, L = status_lines(p1)
@@ -832,7 +1027,7 @@ def t_status(tmp):
     ok(len(L) == 5 and "git なし" in L[4], f"status：外側が git でなければ「git なし」 {L[4:5]}")
 
     print("status：待ち 2 行・括弧つきの次の一手・引き継ぎメモ")
-    (p1 / "PROGRESS.md").write_text(STATUS_PROGRESS, encoding="utf-8")
+    (pdir(p1) / "PROGRESS.md").write_text(STATUS_PROGRESS, encoding="utf-8")
     r, L = status_lines(p1)
     ok(len(L) == 5 and "2 件" in L[3] and "2026-11-20" in L[3] and "2026-11-25" not in L[3], f"status：待ち 2 件といちばん古い日 {L[3:4]}")
     ok(len(L) == 5 and "M2 を実装中" in L[0] and "別の行" not in L[0], f"status：状態の行 {L[:1]}")
@@ -843,14 +1038,14 @@ def t_status(tmp):
     (p1 / "06_handoff" / "README.md").write_text("x", encoding="utf-8")
     r, L = status_lines(p1)
     ok(len(L) == 5 and "06_handoff/1127-02_new.md" in L[2], f"status：最新の引き継ぎメモのパス {L[2:3]}")
-    (p1 / "PROGRESS.md").write_text(STATUS_PROGRESS.replace("2026-11-20", "来週").replace("2026-11-25", "2026-12-01"), encoding="utf-8")
+    (pdir(p1) / "PROGRESS.md").write_text(STATUS_PROGRESS.replace("2026-11-20", "来週").replace("2026-11-25", "2026-12-01"), encoding="utf-8")
     r, L = status_lines(p1)
     ok(len(L) == 5 and "2 件" in L[3] and "2026-12-01" in L[3], f"status：日付でない値は文字のまま比べる（日付より後）{L[3:4]}")
 
     print("status：未コミット（外側と、成果物のリポジトリの両方の形）")
     def project(name, inner):
         root, _ = setup_into(tmp, base_answers("build", "new"), name)
-        (root / "PROGRESS.md").write_text(STATUS_PROGRESS, encoding="utf-8")
+        (pdir(root) / "PROGRESS.md").write_text(STATUS_PROGRESS, encoding="utf-8")
         git_repo(root, {".gitignore": "03_outputs/\n"})
         git_repo(root / "03_outputs" / inner if inner else root / "03_outputs", {"a.txt": "a\n"})
         return root
@@ -877,7 +1072,7 @@ def t_status(tmp):
            "no_file": None, "binary": b"\xff\xfe\x00\x01## \x80\x81\n- \xc3\x28\n", "empty": ""}
     for k, v in bad.items():
         q, _ = setup_into(tmp, base_answers("build", "new"), "bad-" + k)
-        pf = q / "PROGRESS.md"
+        pf = pdir(q) / "PROGRESS.md"
         if v is None:
             pf.unlink()
         elif isinstance(v, bytes):
@@ -898,7 +1093,7 @@ def t_status(tmp):
     if not ok((hk_src / "session_start.py").exists() and (hk_src / "config.json").exists(), "hook：session_start.py と config.json がある"):
         return
     proj, _ = setup_into(tmp, base_answers("build", "new"), "hk")
-    (proj / "PROGRESS.md").write_text(STATUS_PROGRESS, encoding="utf-8")
+    (pdir(proj) / "PROGRESS.md").write_text(STATUS_PROGRESS, encoding="utf-8")
     shutil.copytree(TOOLS, proj / "_tools", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(hk_src, proj / ".claude" / "hooks", ignore=shutil.ignore_patterns("__pycache__"))
     hook = proj / ".claude" / "hooks" / "session_start.py"
@@ -961,7 +1156,7 @@ def t_hooks_wiring(tmp):
     r = run_cmd(cmds["SessionStart"], p, {"session_id": "s", "cwd": str(p), "source": "startup"})
     ok(r.returncode == 0 and "起動時の点検" in r.stdout, "settings.json のコマンドで、フックがそのまま動く")
     r = run_cmd(cmds["SessionStart"], p, {"session_id": "s", "cwd": str(tmp / "no hooks")})
-    ok("仕様：SPEC.md" in r.stdout, "起動時の点検は、cwd がプロジェクトでなくても CLAUDE_PROJECT_DIR を使う")
+    ok("仕様：04_plans/" in r.stdout and "SPEC.md" in r.stdout, "起動時の点検は、cwd がプロジェクトでなくても CLAUDE_PROJECT_DIR を使う")
     L = doctor_hooks()
     ok(bool(L) and L[0].lstrip().startswith("OK"), f"doctor：フックが登録されていれば OK {L[:1]}")
     (p / ".claude" / "settings.json").write_text('{"permissions": {}}', encoding="utf-8")
@@ -998,7 +1193,7 @@ def t_hooks(tmp):
     print("hooks：控えと、記録の漏れ（remind）")
     pr = project("h1")
     r = ask(pr)
-    pend = pr / "02_conversations" / ".pending" / "s1.json"
+    pend = pr / ".work" / "pending" / "s1.json"
     ok(r.returncode == 0 and r.stdout == "" and pend.exists(), "UserPromptSubmit：控えを書き、標準出力は空")
     ok(pend.exists() and json.loads(pend.read_text(encoding="utf-8"))["prompt"] == "質問の原文です\n2 行目", "控えは原文のまま")
     r, o = stop(pr)
@@ -1034,7 +1229,7 @@ def t_hooks(tmp):
     ok(r.returncode != 0 and "0 件" in r.stderr, "控えが 0 件なら止まり、--q-file を求める")
     ask(pr, "A", sid="s1"); ask(pr, "B", sid="s2")
     r = conv(pr, "add", "--q-title", "二つ", "--a", "回答")
-    ok(r.returncode != 0 and "2 件" in r.stderr and (pr / "02_conversations/.pending/s2.json").exists(), "控えが 2 件なら止まり、控えは消さない")
+    ok(r.returncode != 0 and "2 件" in r.stderr and (pr / ".work/pending/s2.json").exists(), "控えが 2 件なら止まり、控えは消さない")
 
     print("hooks：設定（notify・off）とセットアップ前、壊れた入力")
     pn = project("h2", mode="notify"); ask(pn)
@@ -1045,11 +1240,11 @@ def t_hooks(tmp):
     ok(r.returncode == 0 and o == {}, "off：何もしない")
     pb = project("h4", set_up=False); ask(pb)
     r, o = stop(pb)
-    ok(r.returncode == 0 and o == {} and not (pb / "02_conversations/.pending").exists(), "セットアップ前：控えも確認もしない")
+    ok(r.returncode == 0 and o == {} and not (pb / ".work/pending").exists(), "セットアップ前：控えも確認もしない")
     for name in ("record_prompt.py", "check_record.py"):
         r = hook(pr, name, None, raw="{壊れた")
         ok(r.returncode == 0 and r.stdout == "", f"{name}：壊れた入力でも終了コード 0・出力なし")
-    old = pr / "02_conversations/.pending/old.json"
+    old = pr / ".work/pending/old.json"
     old.parent.mkdir(exist_ok=True)
     old.write_text(json.dumps({"at": 1.0, "prompt": "古い"}), encoding="utf-8")
     stop(pr, sid="other")
@@ -1415,8 +1610,385 @@ def t_publish(tmp):
     ok(check(tmp / "none").returncode != 0, "git でないフォルダは不合格")
 
 
+def tree_set(root):
+    """root の下のファイルの相対パスの集合（.git・.work は除く）。"""
+    return {x.relative_to(root).as_posix() for x in Path(root).rglob("*") if x.is_file() and ".git" not in x.parts and ".work" not in x.parts}
+
+
+def t_migrate(tmp):
+    """plans.py migrate（旧い構成 → 04_plans/）と、conv.py・handoff.py が締めた記録を読むこと（SPEC の A1）。"""
+    print("migrate：旧い構成を 04_plans/ に移す")
+    fresh, r = setup_into(tmp, json.loads((ROOT / "_examples" / "answers" / "browser-game.json").read_text(encoding="utf-8")), "fresh")
+    pd = pdir(fresh)
+    date, slug, version = pd.name.split("_", 2)
+    # 旧い構成の再現：計画のフォルダの 3 ファイルを直下に戻し、表と計画のフォルダをなくす
+    leg = tmp / "legacy"
+    shutil.copytree(fresh, leg)
+    lpd = pdir(leg)
+    for n in ("SPEC.md", "PROGRESS.md", "KICKOFF.md"):
+        shutil.move(str(lpd / n), str(leg / n))
+    shutil.rmtree(lpd)
+    shutil.copy2(TOOLS.parent / "04_plans" / "README.md", leg / "04_plans" / "README.md")
+    for d in ("_tools", "_templates"):  # 試しのプロジェクトが持つ仕組み（conv.py・handoff.py・doctor.py は、置かれた場所のフォルダを見る）
+        shutil.copytree(TOOLS.parent / d, leg / d)
+    (leg / "06_handoff").mkdir(exist_ok=True)
+    (leg / "02_conversations").mkdir(exist_ok=True)
+    ok("旧い構成" in run(leg / "_tools" / "doctor.py", "--root", leg).stdout, "移す前の doctor は旧い構成の注意と migrate の案内を出す")
+    ok(run(TOOLS / "plans.py", "list", "--root", leg).stdout.startswith("計画はありません") and (leg / "SPEC.md").is_file(), "旧い構成の再現：表は空で、直下に仕様のファイルがある")
+    log1 = leg / "04_logs" / "v0-0-1"  # cpt-legacy
+    (log1 / "conversations").mkdir(parents=True)
+    (log1 / "README.md").write_text("# x\n\n締めた日：2026-12-01　締めた時点のコミット：abc\n", encoding="utf-8")
+    (log1 / "conversations" / "1201-01_old-talk.md").write_text("# c\n- `title`: 旧い会話\n\n## Q. 質問\n目印の旧い会話 QQZ\n\n---\n### Answer\nA\n", encoding="utf-8")
+    (leg / "04_logs" / "v0.0.2" / "handoff").mkdir(parents=True)  # cpt-legacy
+    (leg / "04_logs" / "v0.0.2" / "handoff" / "0101-05_old.md").write_text("# h\n", encoding="utf-8")  # cpt-legacy
+    (leg / "04_logs" / "pre-setup-2026-12-06").mkdir()  # cpt-legacy
+    (leg / "04_logs" / "pre-setup-2026-12-06" / "SPEC.md").write_text("元の仕様\n", encoding="utf-8")  # cpt-legacy
+    (leg / "04_logs" / "odd").mkdir()  # cpt-legacy
+    (leg / "04_logs" / "odd" / "x.txt").write_text("x\n", encoding="utf-8")  # cpt-legacy
+    (leg / "PLAN.md").write_text("# PLAN.md — サイクル v0-0-3\n", encoding="utf-8")
+    (leg / "MANUAL-CHECK.md").write_text("# MANUAL-CHECK.md\n", encoding="utf-8")
+    args = ("migrate", "--slug", slug, "--date", date, "--version", version, "--root", leg)
+    before = tree_set(leg)
+    rd = run(TOOLS / "plans.py", *args)
+    ok("_hooklib.py が旧い版" not in rd.stdout, "フックがないプロジェクトには、フックの注意を出さない")
+    (leg / ".claude" / "hooks").mkdir(parents=True)
+    (leg / ".claude" / "hooks" / "_hooklib.py").write_text("def is_set_up(root): ...\n", encoding="utf-8")
+    ok("_hooklib.py が旧い版" in run(TOOLS / "plans.py", *args).stdout, "旧いフックがあると、置き換えるように注意を出す")
+    shutil.copy2(TOOLS.parent / ".claude" / "hooks" / "_hooklib.py", leg / ".claude" / "hooks" / "_hooklib.py")
+    ok("_hooklib.py が旧い版" not in run(TOOLS / "plans.py", *args).stdout, "新しいフックなら、注意を出さない")
+    # _hooklib.py だけを置き換えても、旧い record_prompt.py は .work/ のない複製先で控えに失敗する
+    rp = leg / ".claude" / "hooks" / "record_prompt.py"
+    rp.write_text("d = h.pending_dir(root)\nd.mkdir(exist_ok=True)\n", encoding="utf-8")
+    ok("record_prompt.py が旧い版" in run(TOOLS / "plans.py", *args).stdout, "旧い record_prompt.py があると、置き換えるように注意を出す")
+    shutil.copy2(TOOLS.parent / ".claude" / "hooks" / "record_prompt.py", rp)
+    ok("record_prompt.py が旧い版" not in run(TOOLS / "plans.py", *args).stdout, "新しい record_prompt.py なら、注意を出さない")
+    before = tree_set(leg)
+    rd = run(TOOLS / "plans.py", *args)
+    ok(rd.returncode == 0 and "試し" in rd.stdout and tree_set(leg) == before, "既定は試し：何も変えない")
+    ok("v0-0-1" in rd.stdout and "v0-0-2" in rd.stdout and "odd" in rd.stdout, "試しの出力：版の名前のものは移す予定、そうでないものは注意に出る")
+    ok("PLAN.md" in rd.stdout and "MANUAL-CHECK.md" in rd.stdout, "旧い直下の PLAN.md・MANUAL-CHECK.md も、移す予定に出る")
+    ok(run(TOOLS / "plans.py", "migrate", "--slug", "Bad_Slug", "--root", leg, "--apply").returncode != 0 and tree_set(leg) == before,
+       "テーマが規則に合わないと止まり、何も変えない")
+    ok(run(TOOLS / "plans.py", "migrate", "--slug", slug, "--root", fresh, "--apply").returncode != 0, "すでに計画がある（新しい構成の）フォルダには使えない")
+    ra = run(TOOLS / "plans.py", *args, "--apply")
+    ok(ra.returncode == 0, f"--apply が通る {ra.stderr.strip()}")
+    mig, new = tree_set(leg / "04_plans"), tree_set(fresh / "04_plans")
+    extra = mig - new
+    ok(new <= mig, f"新しい setup が作る 04_plans/ のファイルがすべてある（足りない: {sorted(new - mig)}）")
+    ok(len(extra) == 6 and any(x.endswith(f"{pd.name}/PLAN.md") for x in extra) and any(x.endswith(f"{pd.name}/MANUAL-CHECK.md") for x in extra)
+       and any(x.endswith("v0-0-1/conversations/1201-01_old-talk.md") for x in extra)
+       and any(x.endswith("v0-0-2/handoff/0101-05_old.md") for x in extra)
+       and any(x.endswith(f"{pd.name}/pre-setup-2026-12-06/SPEC.md") for x in extra), f"増えたのは締めた 2 つの計画の記録・pre-setup・旧い PLAN.md と MANUAL-CHECK.md だけ {sorted(extra)}")
+    ok(not any((leg / n).exists() for n in ("SPEC.md", "PROGRESS.md", "KICKOFF.md")), "直下に仕様のファイル・PROGRESS.md・KICKOFF.md が残らない")
+    ok((leg / "04_logs" / "odd" / "x.txt").is_file() and not (leg / "04_logs" / "v0-0-1").exists(), "版の名前でない 04_logs/odd/ は動かさず、v0-0-1 は移った")  # cpt-legacy
+    rows = run(TOOLS / "plans.py", "list", "--root", leg).stdout.splitlines()
+    ok(len(rows) == 3 and rows[0].startswith("締め") and rows[1].startswith("締め") and rows[2].startswith("進行中") and pd.name in rows[2],
+       f"表は締め 2 行 → 進行中 1 行（今の計画は最後） {rows}")
+    ok(run(TOOLS / "plans.py", "current", "--root", leg).stdout.strip() == f"04_plans/{pd.name}", "plans.py current は移した今の計画を返す")
+    ok(run(TOOLS / "plans.py", *args, "--apply").returncode != 0, "もう一度かけると止まる（二重に移さない）")
+    dr = run(leg / "_tools" / "doctor.py", "--root", leg).stdout
+    ok("旧い構成" not in dr, "移した後の doctor は旧い構成の注意を出さない")
+
+    print("migrate：移し先が重なると、何も変えずに止まる")
+    leg2 = tmp / "legacy2"
+    shutil.copytree(fresh, leg2)
+    l2 = pdir(leg2)
+    for n in ("SPEC.md", "PROGRESS.md", "KICKOFF.md"):
+        shutil.move(str(l2 / n), str(leg2 / n))
+    shutil.rmtree(l2)
+    shutil.copy2(TOOLS.parent / "04_plans" / "README.md", leg2 / "04_plans" / "README.md")
+    (leg2 / "04_logs" / "v0-0-1").mkdir(parents=True)  # cpt-legacy
+    (leg2 / "04_logs" / "v0-0-1" / "README.md").write_text("締めた日：2026-12-06\n", encoding="utf-8")  # cpt-legacy
+    (leg2 / "04_plans" / f"261206_{slug}_v0-0-1").mkdir()
+    (leg2 / "04_plans" / f"261206_{slug}_v0-0-1" / "keep.txt").write_text("k\n", encoding="utf-8")
+    b2 = tree_set(leg2)
+    rr = run(TOOLS / "plans.py", "migrate", "--slug", slug, "--date", date, "--root", leg2, "--apply")
+    ok(rr.returncode != 0 and tree_set(leg2) == b2, "すでにあるフォルダと重なるときは止まる")
+    ok(run(TOOLS / "plans.py", "migrate", "--slug", slug, "--root", tmp / "fresh", "--apply").returncode != 0
+       and run(TOOLS / "plans.py", "migrate", "--slug", slug, "--root", tmp / "none").returncode != 0, "直下に仕様のファイルがなければ止まる")
+
+    print("conv・handoff：締めた計画（04_plans/*/）と旧い 04_logs/ の記録を読む")  # cpt-legacy
+    toc = run(leg / "_tools" / "conv.py", "toc").stdout
+    ok("1201-01" in toc and "04_plans/" in toc and "1201-01" in run(leg / "_tools" / "conv.py", "find", "QQZ").stdout,
+       "conv：締めた計画の会話を toc・find で見られる")
+    (leg / "04_logs" / "v0-0-3" / "conversations").mkdir(parents=True)  # cpt-legacy
+    (leg / "04_logs" / "v0-0-3" / "conversations" / "1202-01_legacy-talk.md").write_text("# c\n- `title`: 旧い会話 2\n\n## Q. 質問\n旧い 04_logs の会話 WWY\n\n---\n### Answer\nA\n", encoding="utf-8")  # cpt-legacy
+    ok("1202-01" in run(leg / "_tools" / "conv.py", "find", "WWY").stdout, "conv：旧い 04_logs/ の会話も読む（読むだけ）")  # cpt-legacy
+    h = run(leg / "_tools" / "handoff.py", "new", "after", "--date", "0101")
+    ok(h.stdout.strip() == "06_handoff/0101-06_after.md", f"handoff：締めた計画の 0101-05 の次の番号になる（{h.stdout.strip()}）")
+    ca = run(leg / "_tools" / "conv.py", "add", "--q-title", "x", "--q", "q", "--a", "a", "--file", "old-talk")
+    closed_talk = next((leg / "04_plans").glob("*_v0-0-1/conversations/*.md"))
+    ok(ca.returncode != 0 and "## Q. x" not in closed_talk.read_text(encoding="utf-8"), "conv add：締めた計画の記録には書き足さない")
+
+
+# 基準 524a494 の .gitignore の末尾にあった節（0x_ のフォルダを丸ごと無視する）。合格条件 5 の負例に使う
+OLD_LOCAL_BLOCK = "\n# local settings\n00_references/\n01_docs/\n02_conversations/\n03_outputs/\n04_logs/\n05_evals/\n06_handoff/\n"  # cpt-legacy
+ZONE_MANAGED = ("01_docs", "02_conversations", "03_outputs", "04_plans", "05_evals", "06_handoff")
+
+
+def zone_tracking(d, gitignore_text):
+    """d に .gitignore と 0x_ の README・試しのファイルを置き、git add -A の後に追跡されたパスの集合を返す。"""
+    d.mkdir(parents=True)
+    (d / ".gitignore").write_text(gitignore_text, encoding="utf-8")
+    for f in (*ZONE_MANAGED, "00_references"):
+        (d / f).mkdir()
+        shutil.copy2(ROOT / f / "README.md", d / f / "README.md")
+        (d / f / "trial.md").write_text("試し\n", encoding="utf-8")
+    (d / ".work").mkdir()
+    (d / ".work" / "trial.md").write_text("試し\n", encoding="utf-8")
+    git(d, "init", "-q")
+    git(d, "add", "-A")
+    return set(git(d, "ls-files").stdout.split())
+
+
+def zones_ok(tracked):
+    return (all(f"{f}/trial.md" in tracked for f in ZONE_MANAGED) and "00_references/README.md" in tracked
+            and "00_references/trial.md" not in tracked and ".work/trial.md" not in tracked)
+
+
+def t_gitzones(tmp):
+    """git の管理の 3 区分（SPEC の A2、合格条件 5 の追跡の部分）と、秘匿の資料の置き場（D11）。"""
+    print("gitzones：.gitignore の 3 区分")
+    gi = (ROOT / ".gitignore").read_text(encoding="utf-8")
+    tr = zone_tracking(tmp / "now", gi)
+    ok(zones_ok(tr), f"01_docs・02_conversations・03_outputs・04_plans・05_evals・06_handoff と 00_references/README.md は追跡され、"
+                     f"00_references/ の中身と .work/ は追跡されない {sorted(tr)}")
+    ok(not zones_ok(zone_tracking(tmp / "old", gi + OLD_LOCAL_BLOCK)), "負例：基準の「local settings」の節を戻すと、この検査は落ちる")
+    ok(not zones_ok(zone_tracking(tmp / "noref", gi.replace("00_references/*", ""))), "負例：00_references/* の行がないと、この検査は落ちる")
+
+    print("gitzones：秘匿の資料は 00_references/ に置く（D11）")
+    for f in ("HISTORY.md", "CLAUDE.md", "01_docs/README.md", "00_references/README.md"):
+        t = (ROOT / f).read_text(encoding="utf-8")
+        ok(any("00_references" in l and "秘匿" in l for l in t.splitlines()), f"{f} に、秘匿の資料は 00_references/ に置くと書かれている")
+    for f in ("README.md", "00_references/README.md", "01_docs/README.md"):
+        t = (ROOT / f).read_text(encoding="utf-8")
+        ok(all(w in t for w in ("管理する", "管理しない", ".work/", "00_references/")), f"{f} に 3 区分の表がある")
+    for f in ZONE_MANAGED:
+        ok("git で管理する" in (ROOT / f / "README.md").read_text(encoding="utf-8"), f"{f}/README.md に区分（git で管理する）が書かれている")
+
+    print("gitzones：doctor は 00_references/ の中身の追跡を NG にする")
+    d = tmp / "doc"
+    zone_tracking(d, gi)
+    for f in ("_tools", "_templates", "_examples"):
+        shutil.copytree(ROOT / f, d / f, ignore=shutil.ignore_patterns("__pycache__", "answers"))
+    mark = "00_references/ の中身を git で追跡していない"
+    out = run(d / "_tools" / "doctor.py", "--root", d).stdout
+    ok(f"OK  {mark}" in out, "追跡していなければ OK")
+    git(d, "add", "-f", "00_references/trial.md")
+    out = run(d / "_tools" / "doctor.py", "--root", d).stdout
+    ok(f"NG  {mark}" in out and "00_references/trial.md" in out, "中身を追跡すると NG（ファイル名を出す）")
+    ok(all(f"{f}/README.md" in run(d / "_tools" / "doctor.py", "--root", tmp / "none").stdout for f in ("00_references", "01_docs", "03_outputs")),
+       "必須の一覧に 00_references・01_docs・03_outputs の README がある")
+
+
+# 旧い名前（文字列を分けて書き、この検査そのものが数に入らないようにする）
+OLD_SRC, OLD_LOGS, TMP_DIR = "01_" + "sources", "04_" + "logs", "/" + "tmp"
+LEGACY_MARK = "cpt-" + "legacy"
+
+
+def old_name_lines(files):
+    """(TMP_DIR の行, OLD_SRC・OLD_LOGS の行)。目印 LEGACY_MARK の行は後者から除く。files は (パス, 本文)。"""
+    tmp, old = [], []
+    for path, text in files:
+        for i, line in enumerate(text.splitlines(), 1):
+            if TMP_DIR in line and not path.startswith("_templates/gitignore/"):
+                tmp.append(f"{path}:{i}")
+            if (OLD_SRC in line or OLD_LOGS in line) and LEGACY_MARK not in line and path != "CHANGELOG":
+                old.append(f"{path}:{i}")
+    return tmp, old
+
+
+def t_names(tmp):
+    """作業用の名前と旧名（SPEC の A2、合格条件 5 の残り）。テンプレートのリポジトリでだけ数える。"""
+    print(f"names：追跡ファイルの {TMP_DIR} と、旧い名前（{OLD_SRC}・{OLD_LOGS}）")
+    ls = git(ROOT, "ls-files")
+    sys.path.insert(0, str(TOOLS))
+    import plans
+    if ls.returncode != 0 or [r for r in plans.read_rows(ROOT)]:
+        print("  --  テンプレートのリポジトリではないので数えない（計画の行がある、または git でない）")
+    else:
+        files = []
+        for f in ls.stdout.splitlines():
+            try:
+                files.append((f, (ROOT / f).read_text(encoding="utf-8")))
+            except (OSError, UnicodeDecodeError):
+                continue
+        t, o = old_name_lines(files)
+        ok(not t, f"追跡ファイルの中身の {TMP_DIR} が 0 行 {t[:5]}")
+        ok(not o, f"{OLD_SRC}・{OLD_LOGS} が、CHANGELOG と目印の行を除いて 0 行 {o[:5]}")
+    bad = [("a.md", f"例 {TMP_DIR}/x\n"), ("b.md", f"資料は {OLD_SRC}/ に\n"), ("c.py", f"x = '{OLD_LOGS}'\n"),
+           ("d.py", f"x = '{OLD_LOGS}'  # {LEGACY_MARK}\n"), ("CHANGELOG", f"{OLD_SRC}\n"), ("_templates/gitignore/X.gitignore", f"{TMP_DIR}/\n")]
+    t, o = old_name_lines(bad)
+    ok(t == ["a.md:1"] and o == ["b.md:1", "c.py:1"], f"負例：数え方（目印・CHANGELOG・gitignore の写しは除く） {t} {o}")
+
+    print("names：check_ledger の資料の置き場の既定は 01_docs/（旧名も読む）")
+    led = tmp / "led"
+    shutil.copytree(TOOLS, led / "_tools", ignore=shutil.ignore_patterns("__pycache__"))
+    smp = ROOT / "_examples" / "ledger-sample"
+    shutil.copy2(smp / "LEDGER.csv", led / "LEDGER.csv")
+    ok(run(led / "_tools" / "check_ledger.py").returncode != 0, "（負例）資料がどこにもなければ不合格")
+    shutil.copytree(smp / "sources", led / "01_docs")
+    ok(run(led / "_tools" / "check_ledger.py").returncode == 0, "01_docs/ の資料で合格（既定）")
+    shutil.move(str(led / "01_docs"), str(led / OLD_SRC))
+    ok(run(led / "_tools" / "check_ledger.py").returncode == 0, "01_docs/ がなく旧名のフォルダがあれば、そちらを読む")
+
+    print("names：作業用の置き場は .work/ の下")
+    gi = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    ok(".work/" in gi and "_to_delete/" not in gi and not any(".pending" in l for l in gi), ".gitignore の作業用は .work/ の 1 行（_to_delete/・.pending の行はない）")
+    tpl = (ROOT / "_templates" / "_gitignore.template").read_text(encoding="utf-8").splitlines()
+    ok(".work/" in tpl and "_to_delete/" not in tpl, "成果物の .gitignore のひな形も .work/")
+
+
+# 旧いスキル名（SPEC の A3）。検査の式に文字がそのまま出ないよう、分けて書く
+OLD_SKILLS = ["setup-" + "project", "mile" + "stone", "g" + "o", "ver" + "ify", "hand" + "off", "next-" + "cycle", "ret" + "ro"]
+SKILL_NAMES = ["cpt-" + n for n in OLD_SKILLS] + ["cpt-help"]
+OLD_ALT = "(?:" + "|".join(OLD_SKILLS) + ")"
+SKILL_SEARCHES = [r"(^|[^A-Za-z0-9_./-])/" + OLD_ALT + r"([^a-z0-9-]|$)", r"skills/" + OLD_ALT + r"/",
+                  "`" + OLD_ALT + "`", r"^name: " + OLD_ALT + r"$"]
+
+
+def old_skill_lines(files):
+    """旧いスキル名の 4 つの検索に当たる行（目印の行と CHANGELOG は除く）。files は (パス, 本文)。"""
+    out = []
+    for path, text in files:
+        if path == "CHANGELOG":
+            continue
+        for i, line in enumerate(text.splitlines(), 1):
+            if LEGACY_MARK not in line and any(re.search(e, line) for e in SKILL_SEARCHES):
+                out.append(f"{path}:{i}")
+    return out
+
+
+def t_skills(tmp):
+    """スキル名の cpt- 化（SPEC の A3、合格条件 4）。"""
+    print("skills：.claude/skills/ のフォルダ")
+    sk = ROOT / ".claude" / "skills"
+    have = sorted(d.name for d in sk.iterdir() if d.is_dir())
+    ok(have == sorted(SKILL_NAMES), f"cpt- を付けた {len(SKILL_NAMES)} 個だけがある {have}")
+    r = run(TOOLS / "check_skill.py", *(sk / n for n in have))
+    ok(r.returncode == 0 and "警告" not in r.stdout.replace("警告 0", ""), f"すべて check_skill.py を通る（name とフォルダ名も一致） {r.stdout.strip()[-120:]!r}")
+
+    print("skills：旧い名前の参照")
+    ls = git(ROOT, "ls-files")
+    sys.path.insert(0, str(TOOLS))
+    import plans
+    if ls.returncode != 0 or [x for x in plans.read_rows(ROOT)]:
+        print("  --  テンプレートのリポジトリではないので数えない")
+    else:
+        files = []
+        for f in ls.stdout.splitlines():
+            try:
+                files.append((f, (ROOT / f).read_text(encoding="utf-8")))
+            except (OSError, UnicodeDecodeError):
+                continue
+        hit = old_skill_lines(files)
+        ok(not hit, f"4 つの検索が 0 行（{len(hit)} 行） {hit[:6]}")
+    bad = [("a.md", "次は /" + OLD_SKILLS[1] + " で"), ("b.md", "skills/" + OLD_SKILLS[3] + "/SKILL.md"), ("c.md", "`" + OLD_SKILLS[2] + "`"),
+           ("d.md", "name: " + OLD_SKILLS[6]), ("e.md", "06_" + OLD_SKILLS[4] + "/ と /cpt-" + OLD_SKILLS[3]), ("f.md", "/" + OLD_SKILLS[0] + " # " + LEGACY_MARK)]
+    ok(old_skill_lines(bad) == ["a.md:1", "b.md:1", "c.md:1", "d.md:1"], f"負例：数え方 {old_skill_lines(bad)}")
+
+
+def guide_skills(text):
+    """USAGE-GUIDE.md の表の行にある呼び出し名（/cpt-xxx）の集合。"""
+    return {m for line in text.splitlines() if line.startswith("|") for m in re.findall(r"`/(cpt-[a-z0-9-]+)`", line)}
+
+
+def guide_gaps(skill_dirs, text):
+    """(案内に載っていないスキル, 案内にあってフォルダがないスキル)。"""
+    have = guide_skills(text)
+    return sorted(set(skill_dirs) - have), sorted(have - set(skill_dirs))
+
+
+def t_guide(tmp):
+    """使い方の案内と /cpt-help（SPEC の A4、合格条件 7）。"""
+    print("guide：USAGE-GUIDE.md とスキルの突き合わせ")
+    gp = ROOT / "_examples" / "USAGE-GUIDE.md"
+    text = gp.read_text(encoding="utf-8") if gp.is_file() else ""
+    dirs = [d.name for d in (ROOT / ".claude" / "skills").iterdir() if d.is_dir() and d.name.startswith("cpt-")]
+    missing, extra = guide_gaps(dirs, text)
+    ok(bool(text) and not missing and not extra, f"スキルがすべて表に載り、ないスキルは載っていない（漏れ {missing}／余り {extra}）")
+    cut = "\n".join(l for l in text.splitlines() if "`/cpt-go`" not in l)
+    ok(guide_gaps(dirs, cut)[0] == ["cpt-go"], "負例：表の行を消した案内は、漏れを見つける")
+    tools = set(re.findall(r"([a-z_]+\.py)", text))
+    gone = sorted(t for t in tools if not (TOOLS / t).is_file())
+    ok(len(tools) >= 8 and not gone, f"案内のスクリプト {len(tools)} 個がすべて _tools/ にある {gone}")
+
+    print("guide：adopt は案内を配り、--update で新しくする（/cpt-help が読むため）")
+    ad = tmp / "ad"
+    ad.mkdir()
+    r = run(TOOLS / "adopt.py", "--target", ad, "--apply")
+    g = ad / "_examples" / "USAGE-GUIDE.md"
+    ok(r.returncode == 0 and g.is_file() and g.read_text(encoding="utf-8") == text, "adopt --apply で案内を置く")
+    if g.is_file():
+        g.write_text("# 古い案内\n", encoding="utf-8")
+    r = run(TOOLS / "adopt.py", "--target", ad, "--update", "--apply")
+    bk = list((ad / ".work" / "backup").glob("adopt-backup-*/_examples/USAGE-GUIDE.md"))
+    ok(r.returncode == 0 and g.is_file() and g.read_text(encoding="utf-8") == text and len(bk) == 1, "--update --apply で新しくし、上書き前の写しを残す")
+
+    print("guide：cpt-help は読むだけ")
+    hp = ROOT / ".claude" / "skills" / "cpt-help" / "SKILL.md"
+    h = hp.read_text(encoding="utf-8") if hp.is_file() else ""
+    allow = re.findall(r"^allowed-tools:\s*(.*)$", h, re.M)
+    deny = re.findall(r"^disallowed-tools:\s*(.*)$", h, re.M)
+    ok(allow == ["Read, Grep, Glob"], f"allowed-tools は Read, Grep, Glob だけ {allow}")
+    names = {x.strip() for x in (deny[0] if deny else "").split(",")}
+    ok({"Bash", "Write", "Edit"} <= names, f"disallowed-tools で Bash・Write・Edit を外している（allowed-tools は制限にならないため） {deny}")
+    ok("USAGE-GUIDE.md" in h and "status.py" in h, "案内の読み先と、現状を聞かれたときの回し先（status.py）が書かれている")
+
+
+def t_rule(tmp):
+    """RULE.md（SPEC の A8、合格条件 6）。"""
+    print("rule：RULE.md と読み込み")
+    rule = (ROOT / "RULE.md").read_text(encoding="utf-8")
+    heads = [l[3:] for l in rule.splitlines() if l.startswith("## ")]
+    ok(len(heads) == 5 and all(w in "".join(heads) for w in ("言語", "道具", "秘密", "命名", "その他")), f"RULE.md の 5 節 {heads}")
+    ok("例" in rule, "RULE.md に例がある")
+    claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    ok("\n@RULE.md\n" in claude, "CLAUDE.md が @RULE.md で読み込む")
+    retro = (ROOT / ".claude" / "skills" / "cpt-retro" / "SKILL.md").read_text(encoding="utf-8")
+    ok("`RULE.md` のルールを足す" in retro and "`CLAUDE.md` のルールを足す" not in retro, "cpt-retro の提案先は RULE.md")
+    fix = claude.split("## このファイルの直し方", 1)[-1]
+    hist = (ROOT / "HISTORY.md").read_text(encoding="utf-8")
+    ok("RULE.md" in fix and "`RULE.md` のルールの追加・削除" in hist and "`CLAUDE.md` のルールの追加・削除" not in hist,
+       "CLAUDE.md の直し方と HISTORY.md も、ルールの足し先を RULE.md にしている")
+
+    print("rule：doctor は RULE.md を点検する")
+    d = tmp / "doc"
+    shutil.copytree(ROOT, d, ignore=shutil.ignore_patterns(".git", ".work", "__pycache__"))
+    line = lambda: [l for l in run(d / "_tools" / "doctor.py", "--root", d).stdout.splitlines() if l.rstrip().endswith("RULE.md") or " RULE.md " in l]
+    L = line()
+    ok(bool(L) and L[0].lstrip().startswith("OK"), f"RULE.md があれば OK {L[:1]}")
+    (d / "RULE.md").unlink()
+    L = line()
+    ok(bool(L) and L[0].lstrip().startswith("NG"), f"RULE.md を消したコピーでは NG {L[:1]}")
+
+    print("rule：adopt は、なければ配り、あれば 1 バイトも変えない")
+    empty = tmp / "without"
+    empty.mkdir()
+    r = run(TOOLS / "adopt.py", "--target", empty, "--apply")
+    ok(r.returncode == 0 and (empty / "RULE.md").is_file() and (empty / "RULE.md").read_bytes() == (ROOT / "RULE.md").read_bytes(),
+       "RULE.md のないプロジェクトには配る")
+    mine = "# 自分の決まり\n- 日本語で書く\n".encode("utf-8")
+    kept = tmp / "with"
+    kept.mkdir()
+    (kept / "RULE.md").write_bytes(mine)
+    r1 = run(TOOLS / "adopt.py", "--target", kept, "--apply")
+    r2 = run(TOOLS / "adopt.py", "--target", kept, "--update", "--apply")
+    ok(r1.returncode == 0 and r2.returncode == 0 and (kept / "RULE.md").read_bytes() == mine, "--apply も --update --apply も、既存の RULE.md を変えない")
+    ok(not any("RULE.md は新しい版と中身が違う" in l for l in r2.stdout.splitlines()), "RULE.md の違いは注意に出さない（利用者が書くファイル）")
+
+    print("rule：setup は RULE.md を上書きしない")
+    s = tmp / "set"
+    s.mkdir()
+    (s / "RULE.md").write_bytes(mine)
+    af = tmp / "rule.json"
+    af.write_text(json.dumps(base_answers("build", "new"), ensure_ascii=False), encoding="utf-8")
+    r = run(TOOLS / "setup.py", "--answers", af, "--out", s, "--force")
+    ok(r.returncode == 0 and (s / "RULE.md").read_bytes() == mine, "setup.py --force でも RULE.md は変わらない")
+
+
 def main():
-    names = sys.argv[1:] or ["setup", "checks", "cycle", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
+    names = sys.argv[1:] or ["setup", "plans", "checks", "cycle", "migrate", "gitzones", "names", "skills", "guide", "rule", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:

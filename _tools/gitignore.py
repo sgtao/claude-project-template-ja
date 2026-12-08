@@ -10,7 +10,7 @@
 
 github/gitignore は実行時にネットから取る。取れないとき（オフライン、失敗）は
 _templates/gitignore/ の同梱の写しで代わりにする。どちらを使ったかは先頭のコメントと表示に出る。
-すでに .gitignore があるときは作らない（--force なら 04_logs/pre-gitignore-<日付>/ に写してから作り直す）。
+すでに .gitignore があるときは作らない（--force なら .work/backup/pre-gitignore-<日付>/ に写してから作り直す）。
 
 置き場所: 答えの TARGET_DIR（03_outputs/ の中のフォルダ。ファイル名なら親）。
           03_outputs/ そのもの、または未指定なら 03_outputs/ の直下に 1 つ作る。
@@ -18,7 +18,7 @@ _templates/gitignore/ の同梱の写しで代わりにする。どちらを使�
 使い方:
   python3 _tools/gitignore.py                              # _examples/answers/current.json の答えから
   python3 _tools/gitignore.py --dir 03_outputs/my-app --langs Python,Node
-  python3 _tools/gitignore.py --dir 03_outputs/my-app --upstream 01_sources/orig   # 複製元の .gitignore を優先
+  python3 _tools/gitignore.py --dir 03_outputs/my-app --upstream 01_docs/orig   # 複製元の .gitignore を優先
   python3 _tools/gitignore.py --dir 03_outputs/my-app --langs Go --force            # 作り直し
   python3 _tools/gitignore.py --list                       # 選べる言語
   環境変数 GITIGNORE_OFFLINE=1 か --offline: ネットを使わず、同梱の写しだけを使う
@@ -35,6 +35,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+LEGACY_DOCS = "01_sources"  # cpt-legacy 旧い版の資料のフォルダ（読むだけ）
 TPL = ROOT / "_templates"
 BUNDLE = TPL / "gitignore"
 BASE_URL = "https://raw.githubusercontent.com/github/gitignore/main/"
@@ -230,8 +231,11 @@ def find_upstream(root, upstream):
         if cand.is_dir():
             return cand
     base = re.sub(r"\.git$", "", u.rstrip("/").split("/")[-1])
-    cand = root / "01_sources" / base
-    return cand if base and cand.is_dir() else None
+    for docs in ("01_docs", LEGACY_DOCS):
+        cand = root / docs / base
+        if base and cand.is_dir():
+            return cand
+    return None
 
 
 def build_text(root, d, kind, mode, langs_arg, answers, upstream, offline):
@@ -313,13 +317,14 @@ def create(root, target_dir=None, langs="", kind="", mode="", upstream="", answe
     today = datetime.date.today().isoformat()
     rel = d.relative_to(root).as_posix()
     head = (f"# .gitignore（{today} に _tools/gitignore.py が作成。選び方: {how}）\n"
-            f"# 直してよい。作り直すときは python3 _tools/gitignore.py --dir {rel} --langs <言語> --force（今の版は 04_logs/ に写される）\n\n")
+            f"# 直してよい。作り直すときは python3 _tools/gitignore.py --dir {rel} --langs <言語> --force（今の版は .work/backup/ に写される）\n\n")
     d.mkdir(parents=True, exist_ok=True)
     if dest.exists():
-        bk = root / "04_logs" / f"pre-gitignore-{today}" / rel
+        base = root / ".work" / "backup"  # 上書き前の写しは作業用の置き場（git で管理しない）
+        bk = base / f"pre-gitignore-{today}" / rel
         n = 2
         while bk.exists():
-            bk = root / "04_logs" / f"pre-gitignore-{today}-{n}" / rel
+            bk = base / f"pre-gitignore-{today}-{n}" / rel
             n += 1
         bk.mkdir(parents=True)
         shutil.copy2(dest, bk / ".gitignore")
@@ -337,7 +342,7 @@ def main():
     ap.add_argument("--upstream", default="", help="複製元のフォルダ（fork のとき、その .gitignore を優先）")
     ap.add_argument("--root", default=str(ROOT), help="作る先のリポジトリ（既定はこのリポジトリ）")
     ap.add_argument("--offline", action="store_true", help="ネットを使わず、同梱の写しだけを使う")
-    ap.add_argument("--force", action="store_true", help="すでにあっても作り直す（今の版は 04_logs/ に写す）")
+    ap.add_argument("--force", action="store_true", help="すでにあっても作り直す（今の版は .work/backup/pre-gitignore-<日付>/ に写す）")
     ap.add_argument("--list", action="store_true", help="選べる言語を表示")
     a = ap.parse_args()
     if a.list:

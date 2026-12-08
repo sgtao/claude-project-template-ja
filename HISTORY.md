@@ -20,11 +20,11 @@
 # チャットの最初の回答の後（1 回だけ）
 python3 _tools/conv.py new <kebab-case-topic> --title "チャットの題名"
 # 回答のたびに（質問と回答は一時ファイルに書いて渡す）
-python3 _tools/conv.py add --q-title "質問の短い題名" --q-file /tmp/q.txt --a-file /tmp/a.md \
+python3 _tools/conv.py add --q-title "質問の短い題名" --q-file .work/q.txt --a-file .work/a.md \
     --changed 03_outputs/report.md
 ```
 
-フック（`.claude/hooks/record_prompt.py`）が質問の原文を `02_conversations/.pending/` に控えているときは、
+フック（`.claude/hooks/record_prompt.py`）が質問の原文を `.work/pending/` に控えているときは、
 `--q-file` を省けば、その原文が使われる。応答を終える前に記録がないと、フック（`check_record.py`）が 1 回だけ促す
 （`.claude/hooks/config.json` の `record_check` で notify／off に変えられる）。
 
@@ -36,7 +36,8 @@ python3 _tools/conv.py add --q-title "質問の短い題名" --q-file /tmp/q.txt
 - 作業の流れは要約してよいが、途中で表示したメッセージは記録する
 - 作成・更新したファイルは `--changed` で渡す（相対パスのリンクになる）
 - 英語で回答した部分は原文のまま記録し、直後に `### 日本語訳` を付ける
-- 記録に書かないもの：パスワードや API キー、`01_sources/` にある個人情報の原文
+- 記録に書かないもの：パスワードや API キー、`00_references/` にある秘匿の資料・個人情報の原文
+  （秘匿の資料・個人情報を含む資料は `00_references/` に置く。git で管理しない。記録と `01_docs/` は git で管理する）
 
 ### チャットでの報告
 - 記録したことは、チャットの回答に含めない
@@ -68,12 +69,13 @@ python3 _tools/conv.py add --q-title "質問の短い題名" --q-file /tmp/q.txt
 
 承認や判断を求めた、または答えをもらったら、`PROGRESS.md` の「待ち」を同じタイミングで直す。
 
-### まとめて見直す：`/retro`
-マイルストーンを 3 つ終えたとき、または同じ種類の指摘が 2 回出たときに、`/retro` を提案する。
-`/retro` は、`DECISIONS.md` と会話の記録から繰り返しを探し、次のどれかの修正案を出す。
-- `CLAUDE.md` のルールの追加・削除
+### まとめて見直す：`/cpt-retro`
+マイルストーンを 3 つ終えたとき、または同じ種類の指摘が 2 回出たときに、`/cpt-retro` を提案する。
+`/cpt-retro` は、`DECISIONS.md` と会話の記録から繰り返しを探し、次のどれかの修正案を出す。
+- `RULE.md` のルールの追加・削除（`CLAUDE.md` は直さず、テンプレート全体に効くものは「戻す候補」として示す）
 - `SPEC.md`／`BRIEF.md`／`PLAYBOOK.md` の合格条件の追加
 - `_tools/` の検査の追加
 - スキルの手順の修正
+- テンプレートに戻す候補（示すだけ。このプロジェクトでは直さない）
 
 修正案は、根拠にした記録の番号（`1108-05 Q9`）を付けて示し、**ユーザーが承認したものだけ**を反映する。

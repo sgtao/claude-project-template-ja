@@ -26,7 +26,7 @@
 {{> _MODE.md}}
 
 ## 資料と制約
-- 資料（`01_sources/` に置く）：{{SOURCES}}
+- 資料（`01_docs/` に置く）：{{SOURCES}}
 - 足りない資料と、仮の前提：[要記入: 不足と前提]
 - 制約、やらないこと：{{CONSTRAINTS}}
 
@@ -59,7 +59,7 @@
 ## 検査
 | 検査 | 方法 |
 |---|---|
-| 引用の一致、参照の完全性、網羅 | `python3 _tools/check_ledger.py --doc 03_outputs/<成果物> --units 01_sources/units.txt` |
+| 引用の一致、参照の完全性、網羅 | `python3 _tools/check_ledger.py --doc 03_outputs/<成果物> --units 01_docs/units.txt` |
 | 数値の再計算 | [要記入: 計算スクリプト。数値がなければ「なし」] |
 | 審査（役割：[要記入: 相手方／査読者／反対役／想定読者]） | `reviewer` サブエージェントに、成果物・BRIEF.md・資料だけを渡す |
 | 審査が働いているか | `python3 _tools/seed_errors.py`（仕込み検査。8 割以上の検出が目安） |

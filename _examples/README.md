@@ -4,7 +4,8 @@
 
 | 場所 | 中身 |
 |---|---|
-| `hearing/questions.json` | ヒアリングの質問の正本。`_tools/setup.py` と `/setup-project` が使う |
+| `USAGE-GUIDE.md` | 使い方の案内（やりたいこと → スキル・コマンド → できあがるもの）。`/cpt-help` が読む |
+| `hearing/questions.json` | ヒアリングの質問の正本。`_tools/setup.py` と `/cpt-setup-project` が使う |
 | `answers/` | 答えの見本（JSON）。セットアップを実行すると、実際の答えが `current.json` に残る |
 | `prompts/` | 一文の依頼を、このテンプレートの形に直した例（下の表） |
 | `ledger-sample/` | 証拠台帳と検査の見本（架空の契約書） |
@@ -18,13 +19,13 @@
 | 08 Vue 2 から Vue 3 への移行 | 制作 | 移行 |
 | 09 手元のスキルを複製して 1 つのプラグインに | 専門作業 | 複製して改造 |
 | 10 途中まで作ったアプリに後付け | 制作 | 後付け |
-| 11 定型文なしで一気通貫に（`/go`） | 全般 | 新規・後付けなど（セットアップ後） |
+| 11 定型文なしで一気通貫に（`/cpt-go`） | 全般 | 新規・後付けなど（セットアップ後） |
 
 ## ヒアリングの流れ
 
 ```
 一文の依頼
-   │  /setup-project（Claude が選択式で聞く）または python3 _tools/setup.py（端末で答える）
+   │  /cpt-setup-project（Claude が選択式で聞く）または python3 _tools/setup.py（端末で答える）
    ▼
 answers/current.json ＋ _templates/ のひな形
    ▼
@@ -32,7 +33,7 @@ SPEC.md／BRIEF.md／PLAYBOOK.md（下書き）＋ KICKOFF.md ＋ PROGRESS.md �
 （＋ 知的作業は LEDGER.csv、専門作業は 05_evals/cases.csv）
    │  KICKOFF.md を Claude に渡す
    ▼
-[要記入] が埋まった仕様のファイル ──▶ ユーザーが確認 ──▶ /milestone
+[要記入] が埋まった仕様のファイル ──▶ ユーザーが確認 ──▶ /cpt-milestone
 ```
 
 ヒアリングは「ユーザーしか知らないこと」だけを聞く。数値の合格条件、技術の選定、マイルストーンは、
@@ -41,8 +42,8 @@ KICKOFF の段階で Claude が案を作り、ユーザーが確かめる。
 ## 試す
 
 ```bash
-python3 _tools/setup.py --answers _examples/answers/browser-game.json --out /tmp/try-build
-python3 _tools/setup.py --answers _examples/answers/contract-review.json --out /tmp/try-knowledge
+python3 _tools/setup.py --answers _examples/answers/browser-game.json --out .work/try-build
+python3 _tools/setup.py --answers _examples/answers/contract-review.json --out .work/try-knowledge
 python3 _tools/selftest.py setup   # すべての見本を一度に
 ```
 

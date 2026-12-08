@@ -6,7 +6,7 @@
 ## ヒアリングでの答え方
 答えの見本：[`answers/contract-review.json`](../answers/contract-review.json)
 
-- 資料：契約書はテキスト（.md か .txt）にして `01_sources/` に置く。引用の一致を機械で確かめるため
+- 資料：契約書はテキスト（.md か .txt）にして `01_docs/` に置く。引用の一致を機械で確かめるため
 - 制約：「法律の最終判断はしない」を入れる
 
 ## BRIEF.md に足すとよい合格条件

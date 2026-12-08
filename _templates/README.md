@@ -1,9 +1,9 @@
 # _templates/
 
-セットアップで直下に作るファイルのひな形。`_tools/setup.py`（と `/setup-project`）だけが読む。
+セットアップで作るファイルのひな形。仕様・`PROGRESS.md`・`KICKOFF.md` は今の計画のフォルダに、台帳は直下に作る。`_tools/setup.py`（と `/cpt-setup-project`）だけが読む。
 `{{KEY}}` にヒアリングの答えが入り、答えのない `{{KEY}}` は `[要記入: KEY]` になる。
 
-| ひな形 | 直下に作るファイル | 作られる型 |
+| ひな形 | 作るファイル | 作られる型 |
 |---|---|---|
 | `_SPEC.md` | `SPEC.md` | 制作 |
 | `_BRIEF.md` | `BRIEF.md` | 知的作業 |
@@ -20,9 +20,9 @@
 
 | ひな形 | 作るファイル | 作るとき |
 |---|---|---|
-| `_HANDOFF.md` | `06_handoff/<MMDD-NN>_<話題>.md` | `/handoff`（`handoff.py new`） |
-| `_MANUAL-CHECK.md` | `MANUAL-CHECK.md` | `/verify` の実物の通しで、対話でしか確かめられない動作があるとき |
-| `_PLAN.md` | `PLAN.md` | `/next-cycle`（`cycle.py start`） |
+| `_HANDOFF.md` | `06_handoff/<MMDD-NN>_<話題>.md` | `/cpt-handoff`（`handoff.py new`） |
+| `_MANUAL-CHECK.md` | `MANUAL-CHECK.md` | `/cpt-verify` の実物の通しで、対話でしか確かめられない動作があるとき |
+| `_PLAN.md` | `PLAN.md` | `/cpt-next-cycle`（`cycle.py start`） |
 
 成果物の `.gitignore` の材料（`_tools/gitignore.py` だけが読む）：
 
@@ -38,14 +38,14 @@
   （空白区切りはすべて満たす、カンマは「または」。入れ子にしない）
 
 ## 守ること
-- プロジェクトの作業中は、ここではなく直下に作られたファイルを編集する
+- プロジェクトの作業中は、ここではなく作られたファイル（計画のフォルダと直下の台帳）を編集する
 - ひな形を直すのは、テンプレートそのものを育てるとき（README の「テンプレートを育てる」）。
   `{{KEY}}` を足したら `_examples/hearing/questions.json` に同じ `key` の質問を足す
 - 直したら、次の試し書きで出力を確かめる
 
 ```bash
-python3 _tools/setup.py --answers _examples/answers/browser-game.json --out /tmp/try-build
-python3 _tools/setup.py --answers _examples/answers/contract-review.json --out /tmp/try-knowledge
-python3 _tools/setup.py --answers _examples/answers/fork-skill-plugin.json --out /tmp/try-craft
+python3 _tools/setup.py --answers _examples/answers/browser-game.json --out .work/try-build
+python3 _tools/setup.py --answers _examples/answers/contract-review.json --out .work/try-knowledge
+python3 _tools/setup.py --answers _examples/answers/fork-skill-plugin.json --out .work/try-craft
 python3 _tools/selftest.py setup    # 全部の見本と 12 通りの組み合わせを一度に試す
 ```

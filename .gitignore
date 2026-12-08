@@ -26,9 +26,7 @@ build/
 # 検査や審査の一時ファイル
 .playwright-mcp/
 test-results/
-_to_delete/
 .work/
-02_conversations/.pending/
 *.tmp
 
 # 大きな生成物（必要なものだけ、行を消して追跡する）
@@ -45,11 +43,9 @@ Thumbs.db
 .vscode/
 *.swp
 
-# local settings
-00_references/
-01_docs/
-02_conversations/
-03_outputs/
-04_logs/
-05_evals/
-06_handoff/
+# git の管理は 3 区分（表は README.md）
+# - 管理する：01_docs/・02_conversations/・03_outputs/・04_plans/・05_evals/・06_handoff/（ここには書かない）
+# - 管理しない（参照のみ）：00_references/ の中身。秘匿の資料・個人情報を含む資料を置く。README だけ追跡する
+# - 管理しない（作業用）：.work/（上の「検査や審査の一時ファイル」にある）
+00_references/*
+!00_references/README.md

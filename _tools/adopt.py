@@ -3,8 +3,8 @@
 
 始め方の「後付け」（adopt）で使う。既存のファイルは上書きしない。既定は試し（予定だけ出す）で、--apply で実行する。
 
-  置くもの      : _tools/、_templates/、_examples/hearing/、HISTORY.md、.claude/skills/*、.claude/agents/*、.claude/hooks/*、
-                  .claude/publish-allow.txt、02_conversations/・05_evals/・04_logs/・06_handoff/ の README.md
+  置くもの      : _tools/、_templates/、_examples/hearing/、_examples/USAGE-GUIDE.md（--update で新しくする）、HISTORY.md、RULE.md（あれば変えない）、.claude/skills/*、.claude/agents/*、.claude/hooks/*、
+                  .claude/publish-allow.txt、00_references/・01_docs/・02_conversations/・03_outputs/・04_plans/・05_evals/・06_handoff/ の README.md
   既存があれば  : そのファイル・フォルダは置かない（「既存のまま」と表示する）
   CLAUDE.md     : なければ置く。あれば CLAUDE.template.md として置き、--link のときだけ、既存の CLAUDE.md の末尾に
                   取り込みの 1 行（@CLAUDE.template.md）を足す
@@ -13,17 +13,17 @@
                   末尾に足す。build/ などの汎用の行は、表示だけする
   名前の衝突    : _tools/ などが、テンプレートのものでない中身で既にあるときは、何も変えずに止める
   README.md     : 触らない
-  --update      : 古い版のテンプレートで始めたプロジェクトを新しくする。テンプレートが持つもの（_tools/、_templates/、
+  --update      : 古い版のテンプレートで始めたプロジェクトを新しくする（改名前のスキルがあれば、改名の対応表を出す）。テンプレートが持つもの（_tools/、_templates/、
                   _examples/hearing/ の中のファイル）は同じ名前のファイルを上書きし、足りないスキル・エージェント・
                   フォルダを足す。ファイルは消さない。同じ名前のスキル・エージェント・フックで中身が違うものは、表示だけする。
                   上書きするファイルのうち、プロジェクトで直した可能性があるもの（テンプレートのどの版とも違う）には印を付け、
-                  --apply では上書き前の写しを _to_delete/adopt-backup-<日時>/ に残す
+                  --apply では上書き前の写しを .work/backup/adopt-backup-<日時>/ に残す
 
 使い方:
   python3 _tools/adopt.py --target ../my-app            # 試し
   python3 _tools/adopt.py --target ../my-app --apply --link
   python3 _tools/adopt.py --target ../old-project --update          # 古い版のテンプレートを新しくする（試し）
-その後、対象のフォルダで Claude Code を開き、/setup-project で始め方に「後付け」を選ぶ。
+その後、対象のフォルダで Claude Code を開き、/cpt-setup-project で始め方に「後付け」を選ぶ。
 """
 import argparse
 import datetime
@@ -38,15 +38,20 @@ import harvest
 
 ROOT = Path(__file__).resolve().parent.parent
 TREES = ["_tools", "_templates", "_examples/hearing"]
-FILES = ["HISTORY.md", "02_conversations/README.md", "05_evals/README.md", "04_logs/README.md", "06_handoff/README.md",
-         ".claude/publish-allow.txt"]
+FILES = ["HISTORY.md", "RULE.md", "02_conversations/README.md", "05_evals/README.md", "04_plans/README.md", "00_references/README.md", "01_docs/README.md", "03_outputs/README.md",
+         "06_handoff/README.md", ".claude/publish-allow.txt"]
+# テンプレートが持つ単独のファイル（なければ置き、--update では新しくする。上書き前の写しは残る）
+OWNED_FILES = ["_examples/USAGE-GUIDE.md"]
 MARK = "# --- claude-project-template-ja ---"
+# 改名前のスキル名（cpt- を付ける前）。--update で見つけたら対応表を出す。旧いフォルダは消さず、別名も作らない  # cpt-legacy
+OLD_SKILLS = ("setup-project", "milestone", "go", "verify", "handoff", "next-cycle", "retro")  # cpt-legacy
 # 既存のフォルダ・ファイルがテンプレートのものかを見分ける目印（ないときは名前がぶつかっているとみなして止める）
 OWN = {"_tools": "_tools/setup.py", "_templates": "_templates/_SPEC.md",
        "_examples/hearing": "_examples/hearing/questions.json", "HISTORY.md": None}
 # .gitignore に足すのは、仕組みが要る行だけ。ほかの行（build/ など）は、既存の使い方とぶつかりうるので表示だけする
 GI_NEED = [".env", ".env.*", "!.env.example", "secrets/", ".claude/settings.local.json", "CLAUDE.local.md",
-           "__pycache__/", "*.py[cod]", ".playwright-mcp/", "_to_delete/", ".work/", "02_conversations/.pending/"]
+           "__pycache__/", "*.py[cod]", ".playwright-mcp/", ".work/",
+           "00_references/*", "!00_references/README.md"]
 SKIP = {"__pycache__", ".DS_Store"}
 
 
@@ -64,6 +69,15 @@ def tree_updates(src_dir, dst_dir):
         if not dst.exists() or not filecmp.cmp(src, dst, shallow=False):
             out.append((src, dst, "足す" if not dst.exists() else "上書き"))
     return out
+
+
+def template_copy(src, dst, note):
+    """テンプレートの写し（*.template.*）の扱い。中身が違えば、上書き前の写しを残して新しくする。"""
+    if not dst.exists():
+        return ("置く", src, dst, note)
+    if filecmp.cmp(src, dst, shallow=False):
+        return ("既存のまま", src, dst, "")
+    return ("更新する", src, dst, "上書き（前の写しは .work/backup/ に残す）")
 
 
 def missing_hooks(have, want):
@@ -111,7 +125,7 @@ def plan(target, link, update=False):
             mine = modified_by_project(target)
         else:
             notes.append("テンプレートに過去の版と見比べられる git の履歴がないため、プロジェクトで直したファイルかどうかは判定できません。"
-                         "上書きするファイルは、実行後に _to_delete/adopt-backup-*/ の写しと見比べてください")
+                         "上書きするファイルは、実行後に .work/backup/adopt-backup-*/ の写しと見比べてください")
     for t in TREES:
         dst = target / t
         if dst.exists() and update:
@@ -121,9 +135,15 @@ def plan(target, link, update=False):
                 acts.append(("更新する", src, d, how))
             continue
         acts.append(("既存のまま" if dst.exists() else "置く", ROOT / t, dst, "フォルダ"))
-    for f in FILES:
+    for f in OWNED_FILES:
         dst = target / f
         if dst.exists() and update and not filecmp.cmp(ROOT / f, dst, shallow=False):
+            acts.append(("更新する", ROOT / f, dst, "上書き"))
+        else:
+            acts.append(("既存のまま" if dst.exists() else "置く", ROOT / f, dst, ""))
+    for f in FILES:
+        dst = target / f
+        if f != "RULE.md" and dst.exists() and update and not filecmp.cmp(ROOT / f, dst, shallow=False):  # RULE.md は利用者が書くので、違って当然
             notes.append(f"{f} は新しい版と中身が違う（上書きしない。diff {ROOT / f} {dst} で見比べて、手で取り込む）")
         acts.append(("既存のまま" if dst.exists() else "置く", ROOT / f, dst, ""))
     for kind in ("skills", "agents", "hooks"):
@@ -135,23 +155,36 @@ def plan(target, link, update=False):
                 notes.append(f".claude/{kind}/{src.name} は新しい版と中身が違う（プロジェクトで直した可能性があるため上書きしない。"
                              f"テンプレートの同じ場所と diff -r で見比べて、手で取り込む）")
             acts.append(("既存のまま" if dst.exists() else "置く", src, dst, f"{kind} の同名あり" if dst.exists() else ""))
-    for old, new in (("04_evals", "05_evals"), ("05_logs", "04_logs")):  # 旧い版のテンプレートのフォルダ名
+    olds = [n for n in OLD_SKILLS if (target / ".claude" / "skills" / n / "SKILL.md").is_file()] if update else []
+    if olds:
+        notes.append("スキルの名前が変わりました（旧い → 新しい）。新しい版は cpt- の名前で足します。旧いフォルダは消しません"
+                     "（直した内容を新しいほうに取り込んだら、承認を得て消してください。残すと両方が呼べる状態になります）")
+        notes.extend(f"  /{n}  →  /cpt-{n}（.claude/skills/{n}/ → .claude/skills/cpt-{n}/）" for n in olds)
+    for old, new in (("04_evals", "05_evals"), ("05_logs", "04_logs"), ("01_sources", "01_docs")):  # cpt-legacy 旧い版のテンプレートのフォルダ名
         if (target / old).is_dir() and not (target / new).exists():
             notes.append(f"{old}/ は旧い版のフォルダ名。この版では {new}/。中身を引き継ぐなら、先に git mv {old} {new} を実行してから"
                          f"やり直す（先にやらないと、空の {new}/ ができて {old}/ と二重になる）")
-    own = [n for n in ("SPEC.md", "BRIEF.md", "PLAYBOOK.md", "KICKOFF.md", "PROGRESS.md", "DECISIONS.md") if (target / n).exists()]
+    own = [n for n in ("SPEC.md", "BRIEF.md", "PLAYBOOK.md", "KICKOFF.md", "PROGRESS.md") if (target / n).exists()]
     if own and not update:
         notes.append(f"プロジェクトの {', '.join(own)} がある。setup.py はここで止まる。--force を付けると、"
-                     "上書きする前に 04_logs/pre-setup-<日付>/ に写してから作り直す。写した中身は、新しい仕様の"
+                     "上書きする前に 今の計画のフォルダ（04_plans/<日付>_<テーマ>_v0-1-0/）の pre-setup-<日付>/ に写してから作り直す。写した中身は、新しい仕様の"
                      "「今の状態（後付け）」に移す")
+    if update and any((target / n).is_file() for n in ("SPEC.md", "BRIEF.md", "PLAYBOOK.md")):
+        notes.append("旧い構成（直下に仕様のファイル・PROGRESS.md・KICKOFF.md、締めた記録は 04_logs/）です。更新の後に、"  # cpt-legacy
+                     f"python3 {target / '_tools' / 'plans.py'} migrate --slug <テーマ> --root {target} で移す予定を見て、"
+                     "よければ --apply を付けて実行する（直下の文書と、版の名前の 04_logs/<版>/ が 04_plans/ に移る）")  # cpt-legacy
     claude = target / "CLAUDE.md"
     if not claude.exists():
         acts.append(("置く", ROOT / "CLAUDE.md", claude, ""))
     else:
-        acts.append(("置く", ROOT / "CLAUDE.md", target / "CLAUDE.template.md", "既存の CLAUDE.md は変えない"))
-        if update:
-            notes.append("CLAUDE.md は古い版のテンプレートから始めたものとして扱い、変えない。CLAUDE.template.md（新しい版）と"
-                         "見比べて、要る行を手で取り込み、CLAUDE.template.md は消してよい（--link は使わない。ルールが二重になるため）")
+        acts.append(template_copy(ROOT / "CLAUDE.md", target / "CLAUDE.template.md", "既存の CLAUDE.md は変えない"))
+        if update and "@CLAUDE.template.md" in claude.read_text(encoding="utf-8"):
+            notes.append("CLAUDE.md は CLAUDE.template.md を取り込んでいる。新しい版にするので、CLAUDE.template.md は消さない。"
+                         "CLAUDE.md の固有の決まりはそのまま残る")
+        elif update:
+            notes.append("CLAUDE.md は変えない。テンプレートから始めたプロジェクトなら、CLAUDE.template.md（新しい版）と見比べて"
+                         "要る行を手で取り込み、CLAUDE.template.md は消してよい（--link は使わない。ルールが二重になるため）。"
+                         "後付けで、CLAUDE.md が自分で書いたものなら、置き換えずに末尾へ「@CLAUDE.template.md」を 1 行足す")
         elif link:
             if "@CLAUDE.template.md" in claude.read_text(encoding="utf-8"):
                 notes.append("CLAUDE.md はすでに @CLAUDE.template.md を取り込んでいる")
@@ -164,8 +197,8 @@ def plan(target, link, update=False):
     if not st.exists():
         acts.append(("置く", ROOT / ".claude" / "settings.json", st, ""))
     else:
-        acts.append(("置く", ROOT / ".claude" / "settings.json", target / ".claude" / "settings.template.json",
-                     "既存の settings.json は変えない"))
+        acts.append(template_copy(ROOT / ".claude" / "settings.json", target / ".claude" / "settings.template.json",
+                                  "既存の settings.json は変えない"))
         try:
             have = json.loads(st.read_text(encoding="utf-8")).get("permissions", {})
             tpl = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
@@ -221,7 +254,7 @@ def main():
     if not a.apply:
         print("\n実行するには --apply を付けてください。")
         return
-    backup = target / "_to_delete" / f"adopt-backup-{datetime.datetime.now():%Y%m%d-%H%M%S}"
+    backup = target / ".work" / "backup" / f"adopt-backup-{datetime.datetime.now():%Y%m%d-%H%M%S}"
     for kind, src, dst, _ in acts:
         if kind == "更新する":
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -248,7 +281,7 @@ def main():
         print("\n新しくしました。次の一手: 対象のフォルダで python3 _tools/doctor.py を実行し、「注意」に出たスキル・CLAUDE.md・"
               "HISTORY.md を、テンプレートと見比べて手で取り込む（セットアップのやり直しは要らない）")
     else:
-        print("\n入れました。次の一手: 対象のフォルダで Claude Code を開き、/setup-project で始め方に「後付け」を選ぶ")
+        print("\n入れました。次の一手: 対象のフォルダで Claude Code を開き、/cpt-setup-project で始め方に「後付け」を選ぶ")
 
 
 if __name__ == "__main__":

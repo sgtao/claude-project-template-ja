@@ -1,5 +1,5 @@
 {
-  "_comment": "初期セットアップの質問。_tools/setup.py と /setup-project スキルの両方が、このファイルを使う。質問を足すときは、_templates/ のひな形に同じ名前の {{KEY}} を置く。when は「キー: 当てはまる値の一覧」で、すべて満たすときだけ聞く。",
+  "_comment": "初期セットアップの質問。_tools/setup.py と /cpt-setup-project スキルの両方が、このファイルを使う。質問を足すときは、_templates/ のひな形に同じ名前の {{KEY}} を置く。when は「キー: 当てはまる値の一覧」で、すべて満たすときだけ聞く。",
   "questions": [
     {
       "key": "PROJECT_NAME",
@@ -7,6 +7,7 @@
       "example": "夜のマンハッタン 30秒映像",
       "required": true
     },
+    {"key": "PLAN_SLUG", "ask": "計画のテーマを、英小文字・数字・ハイフンの 1 語で教えてください。計画のフォルダ名（04_plans/<日付>_<テーマ>_v0-1-0）に使います。", "example": "shooting-game", "default": "project"},
     {
       "key": "KIND",
       "ask": "どの種類の仕事ですか？",
@@ -117,7 +118,7 @@
       "key": "UPSTREAM",
       "ask": "複製元はどこですか？（URL かパス。分かればコミットやタグも）",
       "when": {"MODE": ["fork"]},
-      "example": "https://github.com/example/skills（タグ v1.4）、01_sources/12_dev-skill-craft",
+      "example": "https://github.com/example/skills（タグ v1.4）、01_docs/12_dev-skill-craft",
       "required": true
     },
     {
@@ -147,7 +148,7 @@
     {
       "key": "SOURCES",
       "ask": "使う素材や資料はありますか？（ファイル名、URL、手元のデータ、過去の作業の実例など）",
-      "example": "01_sources/contract.md、過去 3 年の売上 CSV、先月の締めの作業メモ",
+      "example": "01_docs/contract.md、過去 3 年の売上 CSV、先月の締めの作業メモ",
       "default": "なし"
     },
     {
