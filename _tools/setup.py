@@ -295,6 +295,13 @@ def main():
         if other != doc and ((out / plan_rel / other).exists() or (out / other).exists()):
             print(f"注意: 使わない {other} が残っています。不要なら消してください。")
     make_gitignore(out, ans)
+    import skills_ext
+    if a.answers:  # 試しや自己検査では聞かず、実行もしない（入れるコマンドを示すだけ）
+        note = skills_ext.notice(out)
+        if note:
+            print(note)
+    else:
+        skills_ext.offer_install(out)
     print(f"次の一手: Claude Code を開き、{plan_rel}/KICKOFF.md の枠の中を最初のメッセージとして渡してください。")
 
 

@@ -12,7 +12,11 @@
       "Bash(rm *)",
       "Bash(git push*)",
       "Bash(git reset*)",
-      "Bash(git rebase*)"
+      "Bash(git rebase*)",
+      "Bash(npx skills:*)",
+      "Bash(npx --yes skills*)",
+      "Bash(npx -y skills*)",
+      "Bash(DISABLE_TELEMETRY=1 npx*)"
     ],
     "deny": [
       "Read(./.env)",

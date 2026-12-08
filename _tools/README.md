@@ -14,6 +14,8 @@
 | `seed_errors.py` | 仕込み検査（写しに誤りを入れ、審査が見つけた数を種類ごとに数える。数値・単位・否定・リンク・手順など 7 種類、フォルダも可） | 最終の出力の前 |
 | `conv.py` | 会話の記録の作成・追記・一覧・検索・表示（締めた計画の記録も検索する） | 毎ターン（記録）、過去を参照するとき |
 | `handoff.py` | 引き継ぎメモを `06_handoff/<MMDD-NN>_<話題>.md` に作る（`new`）・最新のメモを探す（`latest`）・7 節の最初のメッセージの 6 項目を点検する（`check`） | セッションの区切り（`/cpt-handoff`） |
+| `skills_ext.py` | find-skills の有無の判定と、入れる手順（版の固定はここ）。単独では実行しない | `setup.py`・`doctor.py`・起動時のフックが使う |
+| `summary.py` | 状況の事実を 7 つの節で出す（目的、計画の一覧、合格条件とマイルストーン、決定の件数と最新 5 件、スキル、git、待ち）。読むだけ。よくある形の絶対パス、`00_references/`・`.work/` の下の名前、鍵などは伏せる（漏れはありうるので、渡す前に読む） | `/cpt-summary` が使う。人に説明するとき |
 | `status.py` | 今どこまで進んでいるかを 5 行で出す（仕様と状態、次の一手、最新の引き継ぎメモ、待ちの件数と最古の日、未コミットの件数）。読むだけ。`--root <フォルダ>` は試し用。起動時のフック（`.claude/hooks/session_start.py`）も呼ぶ | セッションの最初、再開のとき |
 | `gitignore.py` | 成果物のフォルダ（`03_outputs/` の中）に最初の `.gitignore` を作る。複製元の `.gitignore` を優先、制作は github/gitignore の言語別 + 補完、それ以外はテンプレートのもの | セットアップ（自動）、成果物のフォルダを新しく作るとき |
 | `check_publish.py` | 公開前の個人情報の検査（作者欄が noreply のアドレスか、足した行とコミットメッセージの個人の絶対パス・秘密らしい文字列、`.env`（改名を含む））。除外は `.claude/publish-allow.txt` | 公開するリポジトリに push する前（`--worktree` でコミット前の変更も） |
@@ -50,6 +52,26 @@ python3 _tools/check_ledger.py --ledger _examples/ledger-sample/LEDGER.csv \
   --units _examples/ledger-sample/units.txt
 python3 _tools/check_cases.py _examples/craft-sample/cases.csv
 python3 _tools/check_skill.py _examples/craft-sample/invoice-check
+```
+
+## テンプレートを育てる
+プロジェクトで `/cpt-retro` や `/cpt-next-cycle` から生まれたルールや検査のうち、ほかのプロジェクトでも使えるものは、このテンプレートに戻す
+（違いを分類するのは `harvest.py`）。ひな形を直すときは、作られた `SPEC.md` などではなく `_templates/` を直す（計画のフォルダや台帳は、テンプレートには入れない）。
+
+質問を足すとき：
+1. `_examples/hearing/questions.json` に質問を足す（`key`、`ask`、必要なら `choices`、`when`、`default`）
+2. `_templates/` のひな形の、答えを入れたい場所に同じ名前の `{{KEY}}` を書く（始め方や対象ごとに分けるなら `<!-- when ... -->`）
+3. 見本の答えで試し書きして確かめる
+
+```bash
+python3 _tools/setup.py --answers _examples/answers/browser-game.json --out .work/try-build
+python3 _tools/setup.py --answers _examples/answers/contract-review.json --out .work/try-knowledge
+```
+
+直したら、テンプレートの自己検査を通す（12 通りのセットアップ、検査の正例と負例、サイクル、後付けを一時フォルダで試す）。
+
+```bash
+python3 _tools/selftest.py
 ```
 
 ## 終了コード

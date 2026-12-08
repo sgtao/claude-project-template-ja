@@ -588,7 +588,11 @@ def t_adopt(tmp):
     (old / "04_evals").mkdir()
     (old / "05_logs").mkdir()
     (old / "_tools" / "check_spec.py").write_text((TOOLS / "check_spec.py").read_text(encoding="utf-8") + "\n", encoding="utf-8")
-    r0 = run(TOOLS / "adopt.py", "--target", old, "--update")
+    # 印の検査は、実際のリポジトリの履歴に頼らない（ダウンロードした写しや浅い clone には履歴がない）。検査用に履歴つきのテンプレートを作る
+    hist = tmp / "tpl-hist"
+    shutil.copytree(ROOT, hist, ignore=shutil.ignore_patterns(".git", ".work", "__pycache__"))
+    git(hist, "init", "-q"); git(hist, "add", "-A"); git(hist, "commit", "-q", "-m", "v1"); git(hist, "commit", "-q", "--allow-empty", "-m", "v2")
+    r0 = run(hist / "_tools" / "adopt.py", "--target", old, "--update")
     marked = [l for l in r0.stdout.splitlines() if "プロジェクトで直した" in l]
     ok(any("_tools/setup.py" in l for l in marked), "--update の試し：直したファイルに印を付ける")
     ok(not any("check_cases.py" in l for l in marked), "--update：足りないファイルを足すだけのものに印は付けない")
@@ -1760,7 +1764,7 @@ def t_gitzones(tmp):
     for f in ("HISTORY.md", "CLAUDE.md", "01_docs/README.md", "00_references/README.md"):
         t = (ROOT / f).read_text(encoding="utf-8")
         ok(any("00_references" in l and "秘匿" in l for l in t.splitlines()), f"{f} に、秘匿の資料は 00_references/ に置くと書かれている")
-    for f in ("README.md", "00_references/README.md", "01_docs/README.md"):
+    for f in ("_examples/USAGE-GUIDE.md", "00_references/README.md", "01_docs/README.md"):  # 直下の README は利用者が書き換える
         t = (ROOT / f).read_text(encoding="utf-8")
         ok(all(w in t for w in ("管理する", "管理しない", ".work/", "00_references/")), f"{f} に 3 区分の表がある")
     for f in ZONE_MANAGED:
@@ -1841,7 +1845,7 @@ def t_names(tmp):
 
 # 旧いスキル名（SPEC の A3）。検査の式に文字がそのまま出ないよう、分けて書く
 OLD_SKILLS = ["setup-" + "project", "mile" + "stone", "g" + "o", "ver" + "ify", "hand" + "off", "next-" + "cycle", "ret" + "ro"]
-SKILL_NAMES = ["cpt-" + n for n in OLD_SKILLS] + ["cpt-help"]
+SKILL_NAMES = ["cpt-" + n for n in OLD_SKILLS] + ["cpt-help", "cpt-grill-me", "cpt-summary"]
 OLD_ALT = "(?:" + "|".join(OLD_SKILLS) + ")"
 SKILL_SEARCHES = [r"(^|[^A-Za-z0-9_./-])/" + OLD_ALT + r"([^a-z0-9-]|$)", r"skills/" + OLD_ALT + r"/",
                   "`" + OLD_ALT + "`", r"^name: " + OLD_ALT + r"$"]
@@ -1859,12 +1863,23 @@ def old_skill_lines(files):
     return out
 
 
+def unlisted_skills(folders, locked):
+    """cpt- でなく、skills-lock.json にもないスキルのフォルダ。"""
+    return sorted(n for n in folders if not n.startswith("cpt-") and n not in locked)
+
+
 def t_skills(tmp):
     """スキル名の cpt- 化（SPEC の A3、合格条件 4）。"""
     print("skills：.claude/skills/ のフォルダ")
     sk = ROOT / ".claude" / "skills"
     have = sorted(d.name for d in sk.iterdir() if d.is_dir())
-    ok(have == sorted(SKILL_NAMES), f"cpt- を付けた {len(SKILL_NAMES)} 個だけがある {have}")
+    own = [n for n in have if n.startswith("cpt-")]
+    ok(own == sorted(SKILL_NAMES), f"cpt- を付けたスキルは {len(SKILL_NAMES)} 個 {own}")
+    lock = ROOT / "skills-lock.json"
+    locked = set(json.loads(lock.read_text(encoding="utf-8")).get("skills", {})) if lock.is_file() else set()
+    ok(not unlisted_skills(have, locked), f"cpt- 以外のフォルダは skills-lock.json に載るものだけ {unlisted_skills(have, locked)}")
+    ok(unlisted_skills(["cpt-go", "find-skills", "x"], {"find-skills"}) == ["x"], "負例：記録にないフォルダを見つける")
+    have = own
     r = run(TOOLS / "check_skill.py", *(sk / n for n in have))
     ok(r.returncode == 0 and "警告" not in r.stdout.replace("警告 0", ""), f"すべて check_skill.py を通る（name とフォルダ名も一致） {r.stdout.strip()[-120:]!r}")
 
@@ -1934,6 +1949,507 @@ def t_guide(tmp):
     names = {x.strip() for x in (deny[0] if deny else "").split(",")}
     ok({"Bash", "Write", "Edit"} <= names, f"disallowed-tools で Bash・Write・Edit を外している（allowed-tools は制限にならないため） {deny}")
     ok("USAGE-GUIDE.md" in h and "status.py" in h, "案内の読み先と、現状を聞かれたときの回し先（status.py）が書かれている")
+    now = [l for l in h.splitlines() if "今どうなってる" in l and l.startswith("-")]
+    ok(len(now) == 1 and "/cpt-summary" in now[0], f"「今どうなってる？」の回し先は /cpt-summary {now}")
+
+
+FS_ARGS = ["--yes", "skills@1.10.1", "install", "--frozen-lockfile", "-a", "claude-code"]
+
+
+def fake_npx(folder, code=0):
+    """PATH の先頭に置く偽の npx。呼ばれた引数・DISABLE_TELEMETRY・場所を log に書き、code で終わる。ネットは使わない。"""
+    folder.mkdir(parents=True, exist_ok=True)
+    log = folder / "npx.log"
+    f = folder / "npx"
+    f.write_text("#!/bin/sh\n{ pwd; echo \"$DISABLE_TELEMETRY\"; printf '%%s\\n' \"$@\"; } >> '%s'\nexit %d\n" % (log, code), encoding="utf-8")
+    f.chmod(0o755)
+    return log
+
+
+def template_copy_dir(tmp, name):
+    d = tmp / name
+    shutil.copytree(ROOT, d, ignore=shutil.ignore_patterns(".git", ".work", ".agents", "find-skills", "__pycache__"))
+    return d
+
+
+def put_skill(base):
+    d = base / "find-skills"
+    d.mkdir(parents=True)
+    (d / "SKILL.md").write_text("---\nname: find-skills\ndescription: 試し\n---\n", encoding="utf-8")
+    return d
+
+
+def t_external(tmp):
+    """外から入れるスキル find-skills（SPEC の A5、合格条件 9）。"""
+    print("external：skills-lock.json")
+    lock = ROOT / "skills-lock.json"
+    try:
+        data = json.loads(lock.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    e = data.get("skills", {}).get("find-skills", {})
+    ok(data.get("version") == 2 and all(e.get(k) for k in ("source", "sourceType", "skillPath", "commit", "computedHash")), f"版 2 で、find-skills の記録に空の項目がない {sorted(e)}")
+    ok(bool(re.fullmatch(r"[0-9a-f]{40}", e.get("commit", ""))) and bool(re.fullmatch(r"[0-9a-f]{64}", e.get("computedHash", ""))), "commit は 40 桁、computedHash は 64 桁の 16 進")
+
+    home = tmp / "home"
+    home.mkdir()
+    env = {**os.environ, "HOME": str(home)}
+    mark = "find-skills が入っていません"
+
+    def sh(d, *args, extra=None, inp=""):
+        return subprocess.run([sys.executable, *map(str, args)], cwd=d, env={**env, **(extra or {})}, input=inp, capture_output=True, text=True)
+
+    print("external：doctor の注意（NG にしない）")
+    c = template_copy_dir(tmp, "c")
+    r1 = sh(c, "_tools/doctor.py")
+    lines = [l for l in r1.stdout.splitlines() if mark in l]
+    ok(len(lines) == 1 and lines[0].lstrip().startswith("--") and " ".join(FS_ARGS) in lines[0], f"入っていないと「注意」と入れるコマンドを出す {lines[:1]}")
+    put_skill(c / ".agents" / "skills")
+    r2 = sh(c, "_tools/doctor.py")
+    ng = lambda r: [l for l in r.stdout.splitlines() if l.strip().startswith("NG")]
+    ok(mark not in r2.stdout and ng(r1) == ng(r2), "入っていれば出さない。NG の数は変わらない")
+    (c / "skills-lock.json").write_text("{壊れた", encoding="utf-8")
+    ok(any("skills-lock.json" in l for l in ng(sh(c, "_tools/doctor.py"))), "負例：壊れた skills-lock.json は NG")
+
+    print("external：起動時の点検")
+    h = template_copy_dir(tmp, "h")
+    hook_file = h / ".claude" / "hooks" / "session_start.py"
+    run_hook = lambda: sh(h, hook_file, extra={"CLAUDE_PROJECT_DIR": str(h)}, inp=json.dumps({"cwd": str(h)})).stdout
+    out = run_hook()
+    ok(out.count(mark) == 1 and " ".join(FS_ARGS) in out, f"入っていないと 1 行で知らせる {out.strip()[-80:]!r}")
+    cfg = h / ".claude" / "hooks" / "config.json"
+    conf = json.loads(cfg.read_text(encoding="utf-8"))
+    ok(conf.get("find_skills_notice") == "on", "config.json の既定は find_skills_notice が on")
+    cfg.write_text(json.dumps({**conf, "find_skills_notice": "off"}, ensure_ascii=False), encoding="utf-8")
+    ok(mark not in run_hook(), "find_skills_notice が off なら出ない")
+    cfg.write_text(json.dumps(conf, ensure_ascii=False), encoding="utf-8")
+    d = put_skill(home / ".claude" / "skills")
+    ok(mark not in run_hook(), "利用者のフォルダ（~/.claude/skills）に入っていれば出ない")
+    shutil.rmtree(d)
+    (h / "skills-lock.json").write_text('{"version": 2, "skills": {}}\n', encoding="utf-8")
+    ok(mark not in run_hook(), "skills-lock.json から外したプロジェクトでは出ない")
+
+    print("external：setup.py")
+    s = template_copy_dir(tmp, "s")
+    log = fake_npx(tmp / "bin")
+    path = {"PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}
+    r = sh(s, "_tools/setup.py", "--answers", "_examples/answers/browser-game.json", extra=path)
+    ok(r.returncode == 0 and not log.exists() and " ".join(FS_ARGS) in r.stdout, f"--answers では npx を呼ばず、入れるコマンドを表示する {r.stderr.strip()[-80:]!r}")
+
+    def offer(root, answer, code=0, bin_name="b"):
+        lg = fake_npx(tmp / bin_name, code)
+        src = ("import sys; sys.path.insert(0, '_tools'); import skills_ext\n"
+               "def ask(q):\n    print(q)\n    a = sys.argv[1]\n    if a == 'EOF': raise EOFError\n    return a\n"
+               "skills_ext.offer_install(__import__('pathlib').Path('.'), ask=ask)\n")
+        r = sh(root, "-c", src, answer, extra={"PATH": f"{tmp / bin_name}{os.pathsep}/usr/bin{os.pathsep}/bin", "DISABLE_TELEMETRY": ""})
+        return r, (lg.read_text(encoding="utf-8").splitlines() if lg.exists() else None)
+
+    o = template_copy_dir(tmp, "o")
+    r, called = offer(o, "", bin_name="b0")
+    ok(r.returncode == 0 and "[y/N]" in r.stdout and called is None and " ".join(FS_ARGS) in r.stdout, "Enter だけ（既定はいいえ）では実行せず、コマンドを示す")
+    r, called = offer(o, "y", bin_name="b1")
+    ok(r.returncode == 0 and called is not None and Path(called[0]).resolve() == o.resolve() and called[1] == "1" and called[2:] == FS_ARGS,
+       f"y で、プロジェクトのフォルダから固定した版を、利用状況の送信を止めて実行する {called} {r.stderr.strip()[-80:]!r}")
+    r, called = offer(o, "n", bin_name="b2")
+    ok(r.returncode == 0 and called is None and " ".join(FS_ARGS) in r.stdout, "n なら実行せず、後で入れるコマンドを示す")
+    r, called = offer(o, "EOF", bin_name="b3")
+    ok(r.returncode == 0 and called is None, "入力がない（EOF）なら実行しない")
+    r, called = offer(o, "y", code=1, bin_name="b4")
+    ok(r.returncode == 0 and called is not None and "失敗" in r.stdout and " ".join(FS_ARGS) in r.stdout, "npx が失敗しても止めず、コマンドを示す")
+    put_skill(o / ".claude" / "skills")
+    r, called = offer(o, "y", bin_name="b5")
+    ok(r.returncode == 0 and called is None and "[y/N]" not in r.stdout, "入っていれば聞かない")
+    i = template_copy_dir(tmp, "i")
+    log2 = fake_npx(tmp / "b6")
+    src = ("import sys, json, builtins; sys.path.insert(0, '_tools'); import setup\n"
+           "a = json.load(open('_examples/answers/browser-game.json', encoding='utf-8'))\n"
+           "setup.ask = lambda q: a.get(q['key'], '')\n"
+           "builtins.input = lambda q='': (print(q), 'y' if 'find-skills' in q else '')[1]\n"
+           "sys.argv = ['setup.py']; setup.main()\n")
+    r = sh(i, "-c", src, extra={"PATH": f"{tmp / 'b6'}{os.pathsep}/usr/bin{os.pathsep}/bin", "GITIGNORE_OFFLINE": "1"})
+    ok(r.returncode == 0 and log2.exists() and "find-skills" in r.stdout, f"端末で答えるセットアップは、最後に聞いて実行する {r.stderr.strip()[-100:]!r}")
+
+    print("external：権限・決まり・配布")
+    ask_rules = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]["ask"]
+    ok({"Bash(npx skills:*)", "Bash(npx --yes skills*)", "Bash(npx -y skills*)", "Bash(DISABLE_TELEMETRY=1 npx*)"} <= set(ask_rules), "settings.json の ask に npx skills の形がある")
+    rules = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    ok("find-skills" in rules and "skills-lock.json" in rules and "`-g`" in rules, "CLAUDE.md に、探し方と、承認と記録の決まり（-g を使わない）がある")
+    sg = ROOT / "_examples" / "SETUP-GUIDE.md"
+    ok(sg.is_file() and " ".join(FS_ARGS) in sg.read_text(encoding="utf-8"), "セットアップの案内に、同じ版の入れるコマンドがある")
+    ad = tmp / "ad"
+    ad.mkdir()
+    r = run(TOOLS / "adopt.py", "--target", ad, "--apply")
+    ok(r.returncode == 0 and (ad / "skills-lock.json").is_file() and (ad / ".claude" / "skills" / "cpt-grill-me" / "LICENSE").is_file(), "adopt --apply で skills-lock.json とスキルの LICENSE を配る")
+    mine = '{"version": 2, "skills": {"x": {}}}\n'
+    (ad / "skills-lock.json").write_text(mine, encoding="utf-8")
+    r = run(TOOLS / "adopt.py", "--target", ad, "--update", "--apply")
+    ok(r.returncode == 0 and (ad / "skills-lock.json").read_text(encoding="utf-8") == mine, "--update は利用者の skills-lock.json を変えない")
+
+    print("external：入れた本体は git で管理せず、配らない")
+    z = template_copy_dir(tmp, "z")
+    put_skill(z / ".agents" / "skills")
+    os.symlink("../../.agents/skills/find-skills", z / ".claude" / "skills" / "find-skills")
+    git(z, "init", "-q")
+    git(z, "add", "-A")
+    tracked = git(z, "ls-files").stdout.splitlines()
+    body = [f for f in tracked if f.startswith(".agents/") or f.startswith(".claude/skills/find-skills")]
+    ok("skills-lock.json" in tracked and not body, f"skills-lock.json は追跡し、入れた本体とリンクは追跡しない {body}")
+    to = tmp / "to"
+    to.mkdir()
+    r = run(z / "_tools" / "adopt.py", "--target", to, "--apply")
+    ok(r.returncode == 0 and (to / ".claude" / "skills" / "cpt-go").is_dir() and not os.path.lexists(to / ".claude" / "skills" / "find-skills"), "adopt は、テンプレートに入っている外のスキルを配らない")
+    gi = (to / ".gitignore").read_text(encoding="utf-8").splitlines()
+    ok(".agents/skills/find-skills/" in gi and ".claude/skills/find-skills" in gi, "adopt が置く .gitignore にも、同じ 2 行がある")
+    team = git_repo(tmp / "team", {".agents/skills/team-skill/SKILL.md": "a\n"})
+    r = run(z / "_tools" / "adopt.py", "--target", team, "--apply")
+    (team / ".agents" / "skills" / "team-skill" / "extra.md").write_text("x\n", encoding="utf-8")
+    own = git(team, "check-ignore", "-q", ".agents/skills/team-skill/extra.md").returncode
+    ok(r.returncode == 0 and own == 1, f"後付けで、もとからある .agents/skills のスキルは無視しない（check-ignore {own}）")
+
+    print("external：cpt-grill-me")
+    g = ROOT / ".claude" / "skills" / "cpt-grill-me"
+    body = (g / "SKILL.md").read_text(encoding="utf-8") if (g / "SKILL.md").is_file() else ""
+    lic = (g / "LICENSE").read_text(encoding="utf-8") if (g / "LICENSE").is_file() else ""
+    ok("mattpocock/skills" in body and "5863806" in body and "MIT" in body, "出所（リポジトリとコミット）と MIT の表示がある")
+    ok("Copyright (c) 2026 Matt Pocock" in lic and "Permission is hereby granted" in lic, "LICENSE に著作権表示と許諾の文がある")
+    ok("AskUserQuestion" in body and "4 " in body and "推奨" in body, "質問の出し方（選択式、1 回 4 問まで、推奨）が書かれている")
+    for n in ("cpt-setup-project", "cpt-next-cycle"):
+        ok("/cpt-grill-me" in (ROOT / ".claude" / "skills" / n / "SKILL.md").read_text(encoding="utf-8"), f"{n} から /cpt-grill-me を案内する")
+
+
+SUMMARY_HEADS = ["目的", "計画の一覧と状態", "今の計画の合格条件とマイルストーン", "決定事項", "スキルと外部スキル", "git の状態", "待ち"]
+
+
+def summary_sections(text):
+    """summary.py の出力を、## の見出しごとの中身（空でない行）に分ける。"""
+    out, cur = {}, None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            cur = line[3:].strip()
+            out[cur] = []
+        elif cur is not None and line.strip():
+            out[cur].append(line)
+    return out
+
+
+def summary_gaps(text):
+    """7 つの節のうち、ないか、中身が 1 行もないもの。"""
+    sec = summary_sections(text)
+    return [h for h in SUMMARY_HEADS if not sec.get(h)]
+
+
+def t_summary(tmp):
+    """状況のまとめ summary.py と /cpt-summary（SPEC の A7、合格条件 8）。"""
+    home = tmp / "home"
+    home.mkdir()
+    env = {**os.environ, "HOME": str(home)}
+
+    def sh(d, *args):
+        return subprocess.run([sys.executable, *map(str, args)], cwd=d, env=env, input="", capture_output=True, text=True)
+
+    print("summary：セットアップ前")
+    c = template_copy_dir(tmp, "c")
+    r = sh(c, "_tools/summary.py")
+    ok(r.returncode == 0 and "計画がない" in r.stdout and len(r.stdout.strip().splitlines()) == 1, f"終了コード 0 で「計画がない」の 1 行 {r.stdout.strip()[:80]!r} {r.stderr.strip()[-80:]!r}")
+
+    print("summary：セットアップ直後")
+    r = sh(c, "_tools/setup.py", "--answers", "_examples/answers/browser-game.json")
+    ok(r.returncode == 0, f"試しのコピーを setup する {r.stderr.strip()[-80:]!r}")
+    git_repo(c)
+    r = sh(c, "_tools/summary.py")
+    ok(r.returncode == 0 and not summary_gaps(r.stdout), f"7 つの節がすべて出て、各節に 1 行以上ある（欠け {summary_gaps(r.stdout)}） {r.stderr.strip()[-80:]!r}")
+    heads = list(summary_sections(r.stdout))
+    ok(heads == SUMMARY_HEADS, f"節の名前と順番が決まっている {heads}")
+    ok(summary_gaps(r.stdout.replace("## 待ち", "## ほか")) == ["待ち"] and summary_gaps("## 目的\n\n## 待ち\nx\n")[0] == "目的", "負例：節がない・中身がないのを見つける")
+    sec = summary_sections(r.stdout)
+    ok(any("0 件" in l for l in sec.get("決定事項", [])) and any("0 件" in l for l in sec.get("待ち", [])), "決定と待ちがないときは「0 件」（見本の行は数えない）")
+    ok(any("find-skills" in l and "入っていない" in l for l in sec.get("スキルと外部スキル", [])) and any("cpt-summary" in l for l in sec.get("スキルと外部スキル", [])),
+       "スキルの一覧と、記録にある外部スキルが入っているかを出す")
+
+    print("summary：中身があるとき")
+    pf = pdir(c)
+    spec = pf / "SPEC.md"
+    text = spec.read_text(encoding="utf-8")
+    text = text.replace("1. [要記入: 合格条件。例", "1. 目印の合格条件 CRIT [要記入: 例", 1).replace("| M2 | [要記入] | [要記入] | 未着手 |", "| M2 | 目印の作業 MILE | 検査 | 済 |")
+    spec.write_text(text, encoding="utf-8")
+    dec = c / "DECISIONS.md"
+    rows = "".join(f"| 2026-01-0{i} | 目印の決定 D{i} | 理由 | x |\n" for i in range(1, 8))
+    d = dec.read_text(encoding="utf-8").replace("\n## 学び", rows + "\n## 学び", 1)
+    d = re.sub(r"\n\n(\| 2026-01-01 )", r"\n\1", d)
+    dec.write_text(d, encoding="utf-8")
+    pg = pf / "PROGRESS.md"
+    pg.write_text(pg.read_text(encoding="utf-8").replace("|---|---|---|---|\n", "|---|---|---|---|\n| 承認 | 目印の待ち WAIT | 2026-01-02 | 会話 |\n", 1), encoding="utf-8")
+    git_repo(c / "03_outputs" / "app", {"a.txt": "a\n"})
+    git_repo(c / "00_references" / "secret-repo", {"a.txt": "a\n"})
+    git_repo(c / ".work" / "scratch-repo", {"a.txt": "a\n"})
+    git_repo(c / "vendor" / "lib", {"a.txt": "a\n"})
+    r = sh(c, "_tools/summary.py")
+    sec = {k: "\n".join(v) for k, v in summary_sections(r.stdout).items()}
+    now = sec.get("今の計画の合格条件とマイルストーン", "")
+    ok("CRIT" in now and "MILE" in now and "済" in now and "M1" in now and "次の一手" in now, "合格条件、マイルストーンの状態、現在地を出す")
+    dd = sec.get("決定事項", "")
+    ok("7 件" in dd and "D7" in dd and "D3" in dd and "D2" not in dd and dd.index("D7") < dd.index("D3"), f"決定は件数と、新しい順の 5 件 {dd.splitlines()[:2]}")
+    ok("1 件" in sec.get("待ち", "") and "WAIT" in sec.get("待ち", ""), "待ちの件数と中身を出す")
+    g = sec.get("git の状態", "")
+    ok("ブランチ" in g and "未コミット" in g and "03_outputs/app" in g and "vendor/lib" in g, f"ブランチ、未コミット、別のリポジトリを出す {g!r}")
+    ok("secret-repo" not in r.stdout and "scratch-repo" not in r.stdout, "00_references/ と .work/ の中の名前は出さない")
+    ok(str(c) not in r.stdout and str(c.resolve()) not in r.stdout, "絶対パスは出さない")
+    snap = lambda: sorted((p.relative_to(c).as_posix(), p.read_bytes()) for p in c.rglob("*") if p.is_file() and ".git" not in p.parts and "__pycache__" not in p.parts)
+    before = snap()
+    sh(c, "_tools/summary.py")
+    ok(before == snap(), "読むだけ（ファイルを変えない）")
+
+    print("summary：締めた後と、承認待ちの計画")
+    r1 = sh(c, "_tools/cycle.py", "close", "--apply")
+    r = sh(c, "_tools/summary.py")
+    ok(r1.returncode == 0 and r.returncode == 0 and not summary_gaps(r.stdout) and "締め" in r.stdout and "計画がない" not in r.stdout,
+       f"すべて締めた状態でも 7 つの節を出す（欠け {summary_gaps(r.stdout)}）")
+    r1 = sh(c, "_tools/cycle.py", "start")
+    nd = pdir(c)
+    plan = nd / "PLAN.md"
+    if plan.is_file():
+        plan.write_text(plan.read_text(encoding="utf-8").replace("[要記入: 目的]", "目印の次の目的 NEXT").replace("1. [要記入: 合格条件]", "1. 目印の次の条件 NCRIT"), encoding="utf-8")
+    r = sh(c, "_tools/summary.py")
+    sec = {k: "\n".join(v) for k, v in summary_sections(r.stdout).items()}
+    ok(r1.returncode == 0 and "NEXT" in sec.get("目的", "") and "NCRIT" in sec.get("今の計画の合格条件とマイルストーン", "") and "承認待ち" in sec.get("計画の一覧と状態", ""),
+       "承認待ちの計画は PLAN.md から読む")
+    (nd / "PROGRESS.md").write_bytes(b"\xff\xfe\x00")
+    dec.write_bytes(b"\xff\xfe\x00")
+    r = sh(c, "_tools/summary.py")
+    ok(r.returncode == 0 and not summary_gaps(r.stdout) and "読めない" in r.stdout, "PROGRESS.md と DECISIONS.md が読めなくても止まらない")
+
+    print("summary：外に出してはいけないものを伏せる")
+    h = template_copy_dir(tmp, "mask")
+    sh(h, "_tools/setup.py", "--answers", "_examples/answers/browser-game.json")
+    fresh = sh(h, "_tools/summary.py").stdout
+    ok("[要記入:" not in fresh and "3 件（うち未記入 3 件）" in fresh, "未記入の合格条件はそう数え、ひな形の例文は出さない")
+    git_repo(h)
+    hp = pdir(h)
+    hs = hp / "SPEC.md"
+    orig = hs.read_text(encoding="utf-8")
+    key = "sk" + "-ant-" + "A" * 24
+    users, home_ = "/Us" + "ers/taro", "/ho" + "me/hanako"  # 公開前の検査に当たらないように組み立てる
+    secret = (f"資料は {users}/client-A/mitsumori.xlsx と 00_references/kokyaku.pdf、鍵は {key}\n"
+              "`00_references/kokyaku keiyaku.pdf` と ~/memo/uchiwa.md と .work/draft-x.md と taro@example.com\n"
+              "<!-- 内部メモ\nNAIBU\n-->\n置き場は 00_references/ です\n")
+    hs.write_text(orig.replace("## 目的\n", "## 目的\n" + secret, 1), encoding="utf-8")
+    hd = h / "DECISIONS.md"
+    dtext = hd.read_text(encoding="utf-8")
+
+    def put_decisions(rows):
+        t = dtext.replace("\n## 学び", "\n" + rows + "\n## 学び", 1)
+        hd.write_text(re.sub(r"\n\n+(\| 2026-)", r"\n\1", t), encoding="utf-8")
+
+    put_decisions(f"| 2026-03-03 | 新しい決定 NEWEST | `a|b` で区切る PIPE | x |\n| 2026-01-01 | 古い決定 OLDEST | {home_}/key.pem を使う | x |\n")
+    pg = hp / "PROGRESS.md"
+    pgo = pg.read_text(encoding="utf-8")
+    pg.write_text(pgo.replace("|---|---|---|---|\n", f"|---|---|---|---|\n| 承認 | {users}/keys/prod.pem の利用 | 2026-01-02 | 会話 |\n\n補足\n\n| 名前 | 値 |\n|---|---|\n| SECOND | x |\n", 1), encoding="utf-8")
+    lk = h / "skills-lock.json"
+    j = json.loads(lk.read_text(encoding="utf-8"))
+    j["skills"]["local-skill"] = {"source": f"{users}/skills/local"}
+    lk.write_text(json.dumps(j), encoding="utf-8")
+    r = sh(h, "_tools/summary.py")
+    leaked = [w for w in ("taro", "hanako", "mitsumori", "kokyaku", "keiyaku", "uchiwa", "draft-x", "example.com", key[:12], "NAIBU", "-->") if w in r.stdout]
+    ok(r.returncode == 0 and not leaked and "（伏せ字）" in r.stdout and "置き場は 00_references/ です" in r.stdout,
+       f"絶対パス、00_references/・.work/ の下、メール、鍵、HTML コメントは出さない {leaked}")
+    sec = {k: "\n".join(v) for k, v in summary_sections(r.stdout).items()}
+    dd = sec.get("決定事項", "")
+    ok("`a|b` で区切る PIPE" in dd and dd.find("NEWEST") < dd.find("OLDEST"), f"決定は日付の新しい順。` の中の | で切らない {dd!r}")
+    ok("1 件" in sec.get("待ち", "") and "SECOND" not in sec.get("待ち", ""), f"待ちは最初の表だけを数える {sec.get('待ち')!r}")
+    pg.write_text(pgo, encoding="utf-8")
+    hd.write_text(dtext.replace("## 決定\n", "## 決定事項\n\n- 箇条書きの決定\n\n## 旧\n", 1), encoding="utf-8")
+    dd = "\n".join(summary_sections(sh(h, "_tools/summary.py").stdout).get("決定事項", []))
+    ok("数えられない" in dd, f"表のない決定の節を「0 件」にしない {dd!r}")
+    hd.write_text(dtext, encoding="utf-8")
+
+    print("summary：仕様の書き方が違うとき")
+
+    def now_with(heading, body):
+        t = re.sub(rf"(?ms)^(## {heading}[^\n]*\n).*?(?=^## )", lambda m: m.group(1) + body + "\n", orig, count=1)
+        hs.write_text(t, encoding="utf-8")
+        return "\n".join(summary_sections(sh(h, "_tools/summary.py").stdout).get("今の計画の合格条件とマイルストーン", []))
+
+    for label, body, want in [("表", "| # | 条件 |\n|---|---|\n| 1 | ZA |\n| 2 | ZB |\n", "合格条件：2 件"), ("箇条書き", "- ZA\n- ZB\n", "合格条件：2 件"),
+                              ("1) の番号", "1) ZA\n2) ZB\n", "合格条件：2 件"), ("文章", "ZA と ZB を満たす\n", "数えられない")]:
+        o_ = now_with("合格条件", body)
+        ok(want in o_ and "ZA" in o_ and "ZB" in o_, f"合格条件が{label}でも、中身を出す {o_[:200]!r}")
+    long = "長" * 220 + "（確認：TAIL）"
+    o_ = now_with("合格条件", f"1. 起動する（確認：\n   WRAP が 0）\n   - (a) SUB\n2. {long}\n")
+    ok("合格条件：2 件" in o_ and "WRAP" in o_ and "SUB" in o_ and "TAIL" in o_, "折り返し、下位の項目、長い行を切り落とさない")
+    hs.write_text(orig.replace("## 合格条件", "## 合格条件の変更の記録\n1. OLDCRIT\n\n## 合格条件", 1), encoding="utf-8")
+    o_ = sh(h, "_tools/summary.py").stdout
+    ok("OLDCRIT" not in o_ and "3 件（うち未記入 3 件）" in o_, "「合格条件の変更の記録」の節を、合格条件にしない")
+    o_ = now_with("マイルストーン", "### M1\nZMILE\n")
+    ok("ZMILE" in o_ and "マイルストーン：0 件" not in o_, "マイルストーンが表でなくても、中身を出す")
+    hs.write_text(orig, encoding="utf-8")
+
+    print("summary：無視している場所のリポジトリと、崩れた計画の表")
+    (h / ".gitignore").write_text((h / ".gitignore").read_text(encoding="utf-8") + "tmp/\n", encoding="utf-8")
+    for d_ in ("secrets/customer-A", "tmp/client-Acme", ".claude/worktrees/feature-x", "03_outputs/app"):
+        git_repo(h / d_, {"a.txt": "a\n"})
+    o_ = sh(h, "_tools/summary.py").stdout
+    ok("customer-A" not in o_ and "client-Acme" not in o_ and "feature-x" not in o_ and "03_outputs/app" in o_ and "名前は出さない" in o_,
+       "無視している場所のリポジトリは名前を出さず数だけ。03_outputs/ の成果物は出す")
+    idx = h / "04_plans" / "README.md"
+    it = idx.read_text(encoding="utf-8")
+    row = next(l for l in it.splitlines() if l.startswith("|") and hp.name in l)
+    for label, bad in [("列が崩れた行", row + " A | B |"), ("決まりにない状態", row.replace("進行中", "作業中"))]:
+        idx.write_text(it.replace(row, bad), encoding="utf-8")
+        r = sh(h, "_tools/summary.py")
+        ok(r.returncode == 0 and "計画がない（" not in r.stdout and "doctor.py" in r.stdout and "次は /cpt-next-cycle" not in r.stdout,
+           f"{label}：セットアップ前や締めた後と言わず、doctor.py を案内する")
+    idx.write_text(it, encoding="utf-8")
+
+    print("summary：伏せ字の抜けと伏せすぎ")
+    sys.path.insert(0, str(TOOLS))
+    import status as st
+    import summary as sm
+    u = "/Us" + "ers/"
+    leaks = [("00_references/見積書（株式会社ABC）.pdf", "ABC"), ("00_references/顧客A 契約書.pdf", "契約書"), ("00_references/株式会社ABC、第2版.pdf", "第2版"),
+             ("00_references/「ABC社」提案.pdf", "ABC"), ("00_references\\顧客A.pdf", "顧客A"), ("00_References/顧客A.pdf", "顧客A"), ("00_references/**/顧客A.pdf", "顧客A"),
+             ("00_references/README.md-顧客A版.pdf", "顧客A"), (u + "taro/顧客A（旧）/契約.pdf", "契約"), (u + "Taro Yamada/proj/a.txt", "Yamada"),
+             ("file://" + u + "taro/clientA/x.md", "clientA"), ("path:" + u + "taro/proj", "taro"), ("PATH=/usr/bin:" + u + "taro/bin", "taro"),
+             ("C:/Us" + "ers/taro/Documents/a.xlsx", "taro"), ("\\\\fileserver\\share\\顧客A\\見積.xlsx", "顧客A"), ("/data/clients/acme/x.csv", "acme"),
+             ("/workspaces/acme-internal/src", "acme"), ("~taro/work/a", "taro"), ("<!-- 顧客は ABC 社。単価 100 万", "ABC"),
+             ("postgres://admin:S3cretPass@10.0.0.5/db", "S3cret"), ("sk-" + "A" * 30, "AAAAAAAA"), ("AI" + "za" + "B" * 35, "BBBBBBBB"),
+             ("xo" + "xp-" + "1" * 30, "11111111"), ("gl" + "pat-" + "C" * 20, "CCCCCCCC"), ("password: hunter2", "hunter2"),
+             ("-----BEGIN " + "PRIVATE KEY-----\nMIIEBODY\n-----END " + "PRIVATE KEY-----", "MIIEBODY")]
+    bad_ = [t for t, w in leaks if w in sm.clean(t)]
+    ok(not bad_, f"よくある形のパス、名前、鍵は残らない {bad_}")
+    stuck = [t for t, w in leaks if any(w in sm.clean(pre + t) for pre in ("元データは", "出力先：", "サーバーの", "「", "（"))]
+    ok(not stuck, f"直前が日本語でも残らない {stuck}")
+    pw = "Abc12345" + "xyz"
+    said = [f"APIキー：{pw}", f"パスワードは {pw}", f"パスワードは「{pw}」", f'"password": "{pw}"', f"APIトークン={pw}", f"PW: {pw}"]
+    stay = [t for t in said if pw in sm.clean(t)]
+    ok(not stay, f"日本語でふつうに書く鍵とパスワードは残らない {stay}")
+    head_ = "本文は `-----BEGIN " + "PRIVATE KEY` の行を探す\n次の行\n"
+    ok("次の行" in sm.clean(head_) and sm.clean("「<!--」は書かない\n本文1\n<!-- x -->\n本文2") == "「<!--」は書かない\n本文1\n\n本文2"
+       and sm.clean("~~~\n<!--\n~~~\n本文\n-->\n") == "~~~\n<!--\n~~~\n本文\n-->\n" and "NAIBU" not in sm.clean("目的 <!-- メモ\nNAIBU\n-->"),
+       "鍵の見出しや <!-- の話をしても本文を消さず、本物のコメントは出さない")
+    keep = ["パスワードは .env に置く", "token は git に入れない", "置き場は 00_references/ です", "`00_references/*` を無視する", "00_references/README.md を読む", "GET /home/ で 200、/var/ は 404", "icon@2x.png",
+            "https://example.com/home/page", "03_outputs/app/main.py", "token の扱いを決めた", "10:30 に A/B を比べる", "`<!--` を出力に残さない", "`~/.claude/skills` にもないときだけ出す"]
+    keep.append("成功率は約~1/3の想定")
+    got = sm.clean("結果は.work/log.txt に出し、30 件すべて合格すること（確認：check.py）")
+    ok(got == "結果は.work/（伏せ字） に出し、30 件すべて合格すること（確認：check.py）", f".work/ は名前だけを伏せ、後ろの条件を消さない {got!r}")
+    changed = [t for t in keep if sm.clean(t) != t]
+    ok(not changed, f"出してよい文は変えない {changed}")
+    two = "a `<!--` を残さない\nb 残る\nc 残る\nd `-->` も残さない\n"
+    ok(sm.clean(two) == two and sm.clean("x\n```\n<!--\n```\ny\n<!-- z -->\n") == "x\n```\n<!--\n```\ny\n\n", "` やコードブロックの中の <!-- で、本文を消さない")
+    ok("ABC" not in sm.clip("ゲーム <!-- 依頼元は ABC 社 --> です"), "計画の表の説明のコメントも出さない")
+
+    print("summary：節の選び方と件数、表の読み方")
+    crit = lambda t: "\n".join(sm.criteria(t))
+    for label, text, want, no in [
+        ("記録の節が先", "## 合格条件を変えた記録\n- OLD\n## 合格条件と確認方法\n1. NEW\n", "NEW", "OLD"),
+        ("変更履歴の節が先", "## 合格条件 変更履歴\n- OLD\n## 合格条件と確認方法\n1. NEW\n", "NEW", "OLD"),
+        ("前の版の節が先", "## 前の版の合格条件\n1. OLD\n## 今回の合格条件\n1. NEW\n", "NEW", "OLD"),
+        ("コードの中の ##", "## 合格条件\n1. A\n```\n## 見出し\n```\n2. B\n3. C\n", "合格条件：3 件", None),
+        ("注記の箇条書きと表", "## 合格条件\n- 注記\n| # | 条件 |\n|---|---|\n| 1 | A |\n| 2 | B |\n| 3 | C |\n", "合格条件：3 件", None),
+        ("番号と字下げなしの確認", "## 合格条件\n1. A\n- 確認：x\n2. B\n- 確認：y\n", "合格条件：2 件", None)]:
+        got = crit(text)
+        ok(want in got and (no is None or no not in got), f"{label} {got[:100]!r}")
+    for head in ("## このサイクルのマイルストーン", "## 4. 実装のマイルストーン"):
+        got = "\n".join(sm.milestones(head + "\n| # | 内容 | 状態 |\n|---|---|---|\n| M1 | ZM | 済 |\n"))
+        ok("ZM" in got and "1 件" in got, f"{head} も読む {got!r}")
+    dr = tmp / "dec"
+    dr.mkdir()
+    rows = "".join(f"| 2026-11-0{i} | D{i} | r | x |\n" for i in range(1, 7)) + "| 2026/12/09 | SLASH | r | x |\n| 12/10 | SHORT | r | x |\n"
+    (dr / "DECISIONS.md").write_text("## 決定\n| 日付 | 決定 | 理由 | 記録 |\n|---|---|---|---|\n" + rows, encoding="utf-8")
+    got = "\n".join(sm.decisions(dr, None))
+    ok("SLASH" in got and "SHORT" in got, f"日付の書き方が混じっても、足した決定が落ちない {got!r}")
+    wr = st.wait_rows("## 待ち\n| 種類 | 内容 |\n|---|---|\n| 承認 | A |\n| 判断 | B |\n\n| 種類 | 意味 |\n|---|---|\n| 承認 | x |\n")
+    ok([r_[1] for r_ in wr] == ["A", "B"], f"凡例の表があっても、待ちの行を消さない {wr}")
+    wr = st.wait_rows("## 待ち\n| いつから | 内容 |\n|---|---|\n| — | なし |\n")
+    ok(wr == [], f"見出しが「種類」でない表と、「なし」の行は数えない {wr}")
+    wr = st.wait_rows("## 待ち\n| いつから | 内容 |\n|---|---|\n| 2026-01-01 | E |\n")
+    ok(wr == [["2026-01-01", "E"]], f"見出しが「種類」でない表の行は数える {wr}")
+    head2 = "## 待ち\n| 種類 | 意味 |\n|---|---|\n| 承認 | x |\n\n| 種類 | 内容 | いつから | どこに |\n|---|---|---|---|\n| 承認 | A | d | w |\n"
+    wr = st.wait_rows(head2 + "### 追加\n| 種類 | 内容 |\n|---|---|\n| 判断 | B |\n")
+    ok([r_[1] for r_ in wr] == ["A", "B"], f"上に凡例の表があっても、下に待ちの表が続いても、待ちの行を数える {wr}")
+    wr = st.wait_rows("## 待ち\n| 種類 | 内容 |\n|---|---|\n| 承認 | A |\n| -- | |\n")
+    ok([r_[1] for r_ in wr] == ["A"], f"| -- | の行で、直前の待ちを消さない {wr}")
+    ok(sm.table(["| M1 | ` の扱いを直す | 完了 |"]) == [["M1", "` の扱いを直す", "完了"]], "閉じていない ` があっても列を分ける")
+
+    print("summary：/cpt-summary のスキル")
+    sp = ROOT / ".claude" / "skills" / "cpt-summary" / "SKILL.md"
+    s = sp.read_text(encoding="utf-8") if sp.is_file() else ""
+    ok("_tools/summary.py" in s and "SUMMARY.md" in s and "上書き" in s and "00_references" in s, "summary.py を使い、SUMMARY.md を上書きし、秘匿の資料を書かないと決めている")
+    ok("（伏せ字）" in s and "手で直さず" not in s, "貼る前に読み、残っていれば伏せると決めている")
+    ok("渡す前に、利用者が読む" in s, "外に渡す前に利用者が読むと決めている")
+
+
+GUIDES = ["SETUP-GUIDE.md", "USAGE-GUIDE.md", "CONTINUE-GUIDE.md"]
+
+
+def broken_links(root, files):
+    """files の中の相対リンクで、行き先がないもの。"""
+    out = []
+    for f in files:
+        for target in re.findall(r"\]\(([^)\s]+)\)", f.read_text(encoding="utf-8")):
+            path = target.split("#")[0]
+            if path and "://" not in target and not (f.parent / path).exists():
+                out.append(f"{f.relative_to(root).as_posix()} → {target}")
+    return out
+
+
+def doc_files(root):
+    """利用者が読む文書とスキル（リンクを確かめる対象）。"""
+    pats = ["README.md", "_examples/*.md", "_examples/prompts/*.md", "_tools/README.md", "_templates/README.md", ".claude/skills/*/SKILL.md"]
+    return [f for pat in pats for f in sorted(root.glob(pat))]
+
+
+def t_docs(tmp):
+    """利用案内の文書（M14、SPEC の D44）。"""
+    print("docs：README と案内の形")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    n = len(readme.splitlines())
+    ok(n <= 45 and all(f"](_examples/{g})" in readme for g in GUIDES) and "](CHANGELOG)" in readme, f"README.md は短く（{n} 行）、3 つの案内と CHANGELOG にリンクする")
+    ok("自身のプロジェクト向けの README に書き換えてかまいません" in readme and "テンプレートの説明を受けたい時は、`/cpt-help` と入力して質問してください" in readme,
+       "書き換えてよいことと、/cpt-help で聞けることを書いている")
+    ex = ROOT / "_examples"
+    ok(all((ex / g).is_file() for g in GUIDES + ["README.md"]) and not (ROOT / "docs").exists(), "_examples/ に目次と 3 つの案内があり、docs/ はない")
+    old = [f.relative_to(ROOT).as_posix() for f in ROOT.rglob("*") if f.is_file() and f.suffix in (".md", ".py", ".json", "")
+           and not {".git", ".work", "__pycache__"} & set(f.parts) and f.name not in ("CHANGELOG", "selftest.py")
+           and re.search(r"usecases|setup-mcp-and-skills", f.read_text(encoding="utf-8", errors="ignore"))]
+    ok(not old, f"docs/ の文書への参照が残っていない {old}")
+    gone = broken_links(ROOT, doc_files(ROOT))
+    ok(not gone, f"相対リンクがすべて存在する {gone}")
+    bad = tmp / "bad.md"
+    bad.write_text("[x](nai.md) [y](https://example.com) [z](#a)\n", encoding="utf-8")
+    ok(broken_links(tmp, [bad]) == ["bad.md → nai.md"], "負例：切れたリンクを見つける")
+    texts = {g: (ex / g).read_text(encoding="utf-8") if (ex / g).is_file() else "" for g in GUIDES}
+    miss = sorted({t for x in texts.values() for t in re.findall(r"([a-z_]+\.py)", x)} - {f.name for d_ in (TOOLS, ROOT / ".claude" / "hooks") for f in d_.glob("*.py")})
+    ok(all(texts.values()) and not miss, f"案内のスクリプトがすべて _tools/ か .claude/hooks/ にある {miss}")
+    need = {"SETUP-GUIDE.md": ["後付け", "移行", "複製して改造", "知的作業", "専門作業", "adopt.py", "/cpt-setup-project", ".mcp.json"],
+            "CONTINUE-GUIDE.md": ["/cpt-next-cycle", "03_outputs/", "--slug", "adopt.py", "harvest.py", "/cpt-handoff", "--update"],
+            "USAGE-GUIDE.md": ["git で管理", "reviewer", "implementer", "/permissions", "check_publish.py"]}
+    lack = [f"{g}:{w}" for g, ws in need.items() for w in ws if w not in texts[g]]
+    ok(not lack, f"案内に、受け持つ内容がある {lack}")
+
+    stale = [f.relative_to(ROOT).as_posix() for f in sorted(ROOT.glob("0*_*/README.md")) if "[README.md](../README.md)" in f.read_text(encoding="utf-8")]
+    ok(not stale, f"フォルダの README が、区分の表を直下の README だと言っていない {stale}")
+
+    print("docs：読み先と配布")
+    h = (ROOT / ".claude" / "skills" / "cpt-help" / "SKILL.md").read_text(encoding="utf-8")
+    ok(all(f"_examples/{g}" in h for g in GUIDES) and not re.search(r"^\d\. `README\.md`", h, re.M), "/cpt-help は 3 つの案内を読み、直下の README を読み先にしない")
+    to = tmp / "adopted"
+    to.mkdir()
+    r = run(TOOLS / "adopt.py", "--target", to, "--apply")
+    ok(r.returncode == 0 and all((to / "_examples" / g).is_file() for g in GUIDES), "adopt は 3 つの案内を置く")
+    gone = broken_links(to, doc_files(to))
+    ok(not gone, f"後付け先でもリンクが切れない {gone}")
+    for g in GUIDES:
+        if (to / "_examples" / g).is_file():
+            (to / "_examples" / g).write_text("# 古い\n", encoding="utf-8")
+    r = run(TOOLS / "adopt.py", "--target", to, "--update", "--apply")
+    ok(r.returncode == 0 and all((to / "_examples" / g).is_file() and (to / "_examples" / g).read_text(encoding="utf-8") == texts[g] for g in GUIDES),
+       "--update で 3 つの案内を新しくする")
+    d = tmp / "doc2"
+    shutil.copytree(ROOT, d, ignore=shutil.ignore_patterns(".git", ".work", "__pycache__"))
+    for g in ("SETUP-GUIDE.md", "CONTINUE-GUIDE.md"):
+        (d / "_examples" / g).unlink(missing_ok=True)
+    out = run(d / "_tools" / "doctor.py", "--root", d).stdout
+    ok(all(re.search(rf"NG\s.*_examples/{g}", out) for g in ("SETUP-GUIDE.md", "CONTINUE-GUIDE.md")), "案内がないと doctor は NG")
 
 
 def t_rule(tmp):
@@ -1988,7 +2504,7 @@ def t_rule(tmp):
 
 
 def main():
-    names = sys.argv[1:] or ["setup", "plans", "checks", "cycle", "migrate", "gitzones", "names", "skills", "guide", "rule", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
+    names = sys.argv[1:] or ["setup", "plans", "checks", "cycle", "migrate", "gitzones", "names", "skills", "guide", "docs", "rule", "external", "summary", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:

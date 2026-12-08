@@ -19,11 +19,11 @@ from adopt import missing_hooks  # noqa: E402
 ROOT = Path(sys.argv[sys.argv.index("--root") + 1]).resolve() if "--root" in sys.argv[:-1] else Path(__file__).resolve().parent.parent
 # テンプレートに最初から入っているファイル
 REQUIRED = ["README.md", "CLAUDE.md", "HISTORY.md", "RULE.md", ".gitignore", ".claude/settings.json",
-            "02_conversations/README.md", "05_evals/README.md", "06_handoff/README.md", "_examples/hearing/questions.json", "_examples/USAGE-GUIDE.md",
+            "02_conversations/README.md", "05_evals/README.md", "06_handoff/README.md", "_examples/hearing/questions.json", "_examples/SETUP-GUIDE.md", "_examples/USAGE-GUIDE.md", "_examples/CONTINUE-GUIDE.md",
             "_tools/conv.py", "_tools/setup.py", "_tools/check_spec.py", "_tools/check_cases.py",
             "_tools/check_skill.py", "_tools/selftest.py", "_tools/cycle.py", "_tools/handoff.py", "_tools/gitignore.py",
             "_tools/common_git.py", "_tools/status.py", "_tools/harvest.py", "_tools/check_publish.py", "_tools/adopt.py",
-            "_tools/plans.py", "04_plans/README.md", "00_references/README.md", "01_docs/README.md", "03_outputs/README.md",
+            "_tools/plans.py", "_tools/skills_ext.py", "_tools/summary.py", "04_plans/README.md", "00_references/README.md", "01_docs/README.md", "03_outputs/README.md",
             ".claude/hooks/_hooklib.py", ".claude/hooks/session_start.py", ".claude/hooks/record_prompt.py",
             ".claude/hooks/check_record.py", ".claude/hooks/config.json", ".claude/publish-allow.txt",
             "_templates/_gitignore.template", "_templates/gitignore/Python.gitignore",
@@ -93,7 +93,7 @@ def main():
         report((ROOT / f).exists(), f, "テンプレートから取り直す")
 
     print("設定ファイルの形式")
-    for f in [".claude/settings.json", ".mcp.json", ".mcp.json.example", "_examples/hearing/questions.json"]:
+    for f in [".claude/settings.json", ".mcp.json", ".mcp.json.example", "_examples/hearing/questions.json", "skills-lock.json"]:
         p = ROOT / f
         if p.exists():
             try:
@@ -188,7 +188,7 @@ def main():
                            capture_output=True, text=True)
         report(r.returncode == 0, "合格条件の点検（check_spec.py）", "python3 _tools/check_spec.py で内容を見る")
 
-    print("git の管理（3 区分。表は README.md）")
+    print("git の管理（3 区分。表は _examples/USAGE-GUIDE.md）")
     if (ROOT / ".git").exists():
         refs = [p for p in cg.tracked_files(ROOT, "00_references") if p != "00_references/README.md"]
         report(not refs, "00_references/ の中身を git で追跡していない" + (f": {', '.join(refs[:5])}" if refs else ""),
@@ -198,6 +198,12 @@ def main():
 
     print("成果物のリポジトリ")
     output_repo_section(report)
+
+    print("外から入れるスキル")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import skills_ext
+    note = skills_ext.notice(ROOT)
+    print(f"  --  注意 {note}" if note else f"  --  {skills_ext.NAME}: " + ("入っている" if skills_ext.installed(ROOT) else "記録（skills-lock.json）にない"))
 
     print("環境")
     report(sys.version_info >= (3, 9), f"Python {sys.version.split()[0]}（3.9 以上）")

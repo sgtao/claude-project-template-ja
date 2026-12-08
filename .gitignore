@@ -43,9 +43,14 @@ Thumbs.db
 .vscode/
 *.swp
 
-# git の管理は 3 区分（表は README.md）
+# git の管理は 3 区分（表は _examples/USAGE-GUIDE.md）
 # - 管理する：01_docs/・02_conversations/・03_outputs/・04_plans/・05_evals/・06_handoff/（ここには書かない）
 # - 管理しない（参照のみ）：00_references/ の中身。秘匿の資料・個人情報を含む資料を置く。README だけ追跡する
 # - 管理しない（作業用）：.work/（上の「検査や審査の一時ファイル」にある）
 00_references/*
 !00_references/README.md
+
+# 外から入れるスキルの本体は同梱しない（記録は skills-lock.json。戻し方は _examples/SETUP-GUIDE.md の「追加の道具」）
+# 外のスキルを足したら、.agents/skills/<名前>/ と .claude/skills/<名前> の 2 行も足す（このプロジェクトで書いたスキルは管理する）
+.agents/skills/find-skills/
+.claude/skills/find-skills
