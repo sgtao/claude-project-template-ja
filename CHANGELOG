@@ -10,7 +10,7 @@
 ### git で管理するものを分ける
 - 管理しない：`00_references/` の中身（秘匿の資料・個人情報を含む資料を置く。README だけ追跡）と `.work/`（作業用）
 - 管理する：`01_docs/`・`02_conversations/`・`04_plans/`・`05_evals/`・`06_handoff/`・`03_outputs/`
-- 控え・写し・試しの出力は `.work/` の下にまとめました。`doctor.py` は、`00_references/` の中身が追跡されていると NG にします
+- 控え・写し・試しの出力は `.work/` の下にまとめました（`setup.py --force` の上書き前の写しだけは、今の計画のフォルダに置き、git で管理します）。`doctor.py` は、`00_references/` の中身が追跡されていると NG にします
 
 ### スキル名に `cpt-` を付けた
 | 旧い名前 | 新しい名前 |
@@ -32,7 +32,8 @@
 ### 0.0.3 から更新する人へ
 始める前に、プロジェクトをコミットしてください（戻せるようにするため）。順番どおりに行います。
 
-1. `01_sources/` があれば、先にプロジェクトで `git mv 01_sources 01_docs` を実行してコミットします（後にすると、2 つのフォルダが並びます）
+0. テンプレートの 0.1.0 を `git clone` で取得します（取得済みなら `git pull`）。リリースを展開したフォルダは履歴がないため、直した可能性のあるファイルの印が付きません
+1. `01_sources/` があれば、先にプロジェクトで `git mv 01_sources 01_docs` を実行してコミットします（後にすると、2 つのフォルダが並びます）。`01_docs/` は git で管理するので、秘匿の資料・個人情報を含む資料は `00_references/` に移します
 2. テンプレートの親フォルダから、試し → 実行の順に更新します
 
    ```bash
@@ -46,12 +47,22 @@
    python3 _tools/plans.py migrate --slug <テーマ>
    python3 _tools/plans.py migrate --slug <テーマ> --apply
    ```
-5. `.gitignore` の、資料や記録のフォルダを丸ごと無視する行（`# local settings` の下の `00_references` など）を消します。`# --- claude-project-template-ja ---` の下の行は残します。古い控え `02_conversations/.pending/` が残っていることがあるので、その行も残します。消した後に `git status` を見て、公開してはいけないファイルがないことを確かめてからコミットします
-6. `CLAUDE.md` と `HISTORY.md` は上書きされません。**古いままだと、移した後の仕様を見つけられません。** 自分で直していなければ、`CLAUDE.template.md` の中身で `CLAUDE.md` を置き換え、`HISTORY.md` はテンプレートのもので置き換えます。直していれば、固有の決まりを `RULE.md` に移してから置き換えます
-7. 旧い名前のスキルのフォルダ（`.claude/skills/setup-project/` など）は残ります。直した内容を `cpt-` のほうに取り込んでから消してください。残すと両方が呼べます
-8. `python3 _tools/doctor.py` で確かめます
+   - 直下の仕様のファイル・`PROGRESS.md`・`KICKOFF.md`・`PLAN.md`・`MANUAL-CHECK.md` が、今の計画のフォルダに移ります
+   - 今の版の番号は、省くと `v0-1-0` です。版を重ねてきたプロジェクトは `--version v0-0-4` のように指定します（締めた版と同じ番号・同じ日付だと止まります）
+   - `04_logs/` の締めた記録は、版の名前のもの（`v0.0.1` の形）が締めた計画に、`pre-setup-*` が今の計画に移ります。ほかのフォルダは残り、名前が表示されます
+   - 移した記録の中のパス（評価ケースの証拠など）は `04_logs/…` のままです。使うものは新しい場所に直します
+5. 仕様のファイル、`KICKOFF.md`、自分の文書に残る `01_sources` を `01_docs` に書き換えます。次で探せます
 
-`04_logs/` の締めた記録は、`migrate` が版の名前のもの（`v0.0.1` の形）を `04_plans/` の締めた計画に移します。ほかのフォルダは残り、名前が表示されます。
+   ```bash
+   git grep -n 01_sources -- . ':(exclude)_tools'
+   ```
+6. `.gitignore` の、資料や記録のフォルダを丸ごと無視する行（`# local settings` の下の `00_references` など）を消します。`# --- claude-project-template-ja ---` の下の行は残します。古い控え `02_conversations/.pending/` が残っていることがあるので、その行も残します。消した後に `git status` を見て、公開してはいけないファイルがないことを確かめてからコミットします
+7. `CLAUDE.md` は上書きされません。どちらかで扱います
+   - `CLAUDE.md` に `@CLAUDE.template.md` の行がある（後付けで入れた）：`CLAUDE.md` は置き換えません。`CLAUDE.template.md` は手順 2 で新しくなっています（直していた場合の写しは `.work/backup/`）
+   - その行がない：**古いままだと、移した後の仕様を見つけられません。** 自分で直していなければ `CLAUDE.template.md` の中身で置き換えます。直していれば、固有の決まりを `RULE.md` に移してから置き換えます
+8. `HISTORY.md` と各フォルダの `README.md`（`01_docs/`・`05_evals/`・`06_handoff/` など）も上書きされず、旧い案内のままです。直していなければ、テンプレートのもので置き換えます。`.claude/settings.template.json` があれば、足りない行を `settings.json` に取り込んでから消します
+9. 旧い名前のスキルのフォルダ（`.claude/skills/setup-project/` など）は残ります。直した内容を `cpt-` のほうに取り込んでから消してください。残すと両方が呼べます
+10. `python3 _tools/doctor.py` で確かめます
 
 -----
 ## [0.0.3] - 2026-11-29

@@ -3,7 +3,7 @@
 「やりたいこと」から、使うスキル・コマンドを引くための表。分からないことは `/cpt-help` に聞く（この案内を読んで答える）。
 
 - スキル（`/cpt-…`）は、Claude Code の入力欄に打つ
-- コマンド（`python3 _tools/…`）は、端末でプロジェクトのフォルダから実行する。多くは「試し」が既定で、`--apply` を付けたときだけ変える
+- コマンド（`python3 _tools/…`）は、端末でプロジェクトのフォルダから実行する。`adopt.py`・`cycle.py close`・`plans.py migrate` は「試し」が既定で、`--apply` を付けたときだけ変える。ほかの書き込むコマンドに試しはない
 
 ## スキル
 
@@ -33,7 +33,7 @@
 | 過去の会話を探す | `python3 _tools/conv.py find <語>` | 該当する Q&A の番号と題名 |
 | 最新の引き継ぎメモを探す | `python3 _tools/handoff.py latest` | メモのパス |
 | 計画の一覧を見る、承認する | `python3 _tools/plans.py list`／`approve` | 計画の一覧／`PLAN.md` が仕様のファイルになる |
-| 版を締める、次の版を始める | `python3 _tools/cycle.py close`／`start` | `/cpt-next-cycle` と同じ |
+| 版を締める、次の版を始める | `python3 _tools/cycle.py close --apply` → `start`（`--apply` を外すと試し） | `/cpt-next-cycle` と同じ |
 | 既存のプロジェクトに仕組みを入れる・新しくする | `python3 _tools/adopt.py --target <フォルダ> [--update]` | 予定の一覧（`--apply` で実行） |
 | 旧い構成を `04_plans/` に移す | `python3 _tools/plans.py migrate --slug <テーマ>` | 移す予定の一覧（`--apply` で実行） |
 | 成果物のフォルダに `.gitignore` を作る | `python3 _tools/gitignore.py --dir 03_outputs/<名前> --langs <言語>` | `.gitignore` |

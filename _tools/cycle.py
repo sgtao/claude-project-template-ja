@@ -109,6 +109,12 @@ def progress_for_next(prev_text, version, today):
     return text
 
 
+def approval_rules(text):
+    """仕様のファイルの「承認が必要な操作」の節の中身（コミットの方針を含む）。なければ空。"""
+    m = re.search(r"^## (?:\d+\.\s*)?承認が必要な操作[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    return m.group(1).strip() if m else ""
+
+
 def cmd_start(a):
     if plans.current_row(ROOT) is not None:
         sys.exit("進行中か承認待ちの計画がすでにあります。前の計画を締めてから（cycle.py close --apply）始めてください。")
@@ -133,6 +139,9 @@ def cmd_start(a):
         sys.exit(str(e))
     today = datetime.date.today().isoformat()
     vals = {"CYCLE": version, "DATE": today, "DOC": plans.KIND_DOC[kind], "PREV": f"{plans.PLANS_DIR}/{prev['フォルダ']}/"}
+    prev_spec = ROOT / plans.PLANS_DIR / prev["フォルダ"] / plans.KIND_DOC[kind]
+    rules = approval_rules(prev_spec.read_text(encoding="utf-8")) if prev_spec.is_file() else ""
+    vals["APPROVALS"] = rules or "[要記入: 承認が必要な操作とコミットの方針]"  # 空のまま承認できないようにする
     text = re.sub(r"\{\{([A-Z_]+)\}\}", lambda m: vals.get(m.group(1), f"[要記入: {m.group(1)}]"),
                   tpl.read_text(encoding="utf-8"))
     (pdir / plans.PLAN_FILE).write_text(text, encoding="utf-8")

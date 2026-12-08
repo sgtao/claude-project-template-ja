@@ -296,7 +296,7 @@ def approve_plan(root, folder=None):
     return target
 
 
-LEGACY_ROOT_FILES = ("PROGRESS.md", "KICKOFF.md")
+LEGACY_ROOT_FILES = ("PROGRESS.md", "KICKOFF.md", "PLAN.md", "MANUAL-CHECK.md")
 LEGACY_NAME_RE = re.compile(r"^v?(\d+)[-.](\d+)[-.](\d+)$")
 KIND_BY_DOC = {v: k for k, v in KIND_DOC.items()}
 
@@ -345,6 +345,9 @@ def plan_migration(root, slug, version="v0-1-0", date=None):
     for k, _, dst in acts:
         if k == "移す" and Path(dst).exists():
             raise ValueError(f"移し先 {_rel(dst, root)} がすでにあります")
+    if (root / "PLAN.md").is_file():
+        notes.append("直下の PLAN.md（旧いサイクルの計画）も今の計画のフォルダに移します。仕様のファイルに反映していない内容があれば、"
+                     "移した後に取り込んでください")
     hook = root / ".claude" / "hooks" / "_hooklib.py"
     if hook.is_file() and "plan_doc" not in hook.read_text(encoding="utf-8"):
         notes.append(".claude/hooks/_hooklib.py が旧い版です。直下の仕様しか見ないので、移した後はセットアップ前とみなされ、"

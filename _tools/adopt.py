@@ -71,6 +71,15 @@ def tree_updates(src_dir, dst_dir):
     return out
 
 
+def template_copy(src, dst, note):
+    """テンプレートの写し（*.template.*）の扱い。中身が違えば、上書き前の写しを残して新しくする。"""
+    if not dst.exists():
+        return ("置く", src, dst, note)
+    if filecmp.cmp(src, dst, shallow=False):
+        return ("既存のまま", src, dst, "")
+    return ("更新する", src, dst, "上書き（前の写しは .work/backup/ に残す）")
+
+
 def missing_hooks(have, want):
     """want（テンプレートの settings.json）のフックのうち、have にないものを「イベント（スクリプト）」で返す。"""
     def scripts(settings, event):
@@ -155,7 +164,7 @@ def plan(target, link, update=False):
         if (target / old).is_dir() and not (target / new).exists():
             notes.append(f"{old}/ は旧い版のフォルダ名。この版では {new}/。中身を引き継ぐなら、先に git mv {old} {new} を実行してから"
                          f"やり直す（先にやらないと、空の {new}/ ができて {old}/ と二重になる）")
-    own = [n for n in ("SPEC.md", "BRIEF.md", "PLAYBOOK.md", "KICKOFF.md", "PROGRESS.md", "DECISIONS.md") if (target / n).exists()]
+    own = [n for n in ("SPEC.md", "BRIEF.md", "PLAYBOOK.md", "KICKOFF.md", "PROGRESS.md") if (target / n).exists()]
     if own and not update:
         notes.append(f"プロジェクトの {', '.join(own)} がある。setup.py はここで止まる。--force を付けると、"
                      "上書きする前に 今の計画のフォルダ（04_plans/<日付>_<テーマ>_v0-1-0/）の pre-setup-<日付>/ に写してから作り直す。写した中身は、新しい仕様の"
@@ -163,13 +172,16 @@ def plan(target, link, update=False):
     if update and any((target / n).is_file() for n in ("SPEC.md", "BRIEF.md", "PLAYBOOK.md")):
         notes.append("旧い構成（直下に仕様のファイル・PROGRESS.md・KICKOFF.md、締めた記録は 04_logs/）です。更新の後に、"  # cpt-legacy
                      f"python3 {target / '_tools' / 'plans.py'} migrate --slug <テーマ> --root {target} で移す予定を見て、"
-                     "よければ --apply を付けて実行する（04_plans/ に移る。04_logs/ は読むだけで残る）")  # cpt-legacy
+                     "よければ --apply を付けて実行する（直下の文書と、版の名前の 04_logs/<版>/ が 04_plans/ に移る）")  # cpt-legacy
     claude = target / "CLAUDE.md"
     if not claude.exists():
         acts.append(("置く", ROOT / "CLAUDE.md", claude, ""))
     else:
-        acts.append(("置く", ROOT / "CLAUDE.md", target / "CLAUDE.template.md", "既存の CLAUDE.md は変えない"))
-        if update:
+        acts.append(template_copy(ROOT / "CLAUDE.md", target / "CLAUDE.template.md", "既存の CLAUDE.md は変えない"))
+        if update and "@CLAUDE.template.md" in claude.read_text(encoding="utf-8"):
+            notes.append("CLAUDE.md は CLAUDE.template.md を取り込んでいる。新しい版にするので、CLAUDE.template.md は消さない。"
+                         "CLAUDE.md の固有の決まりはそのまま残る")
+        elif update:
             notes.append("CLAUDE.md は古い版のテンプレートから始めたものとして扱い、変えない。CLAUDE.template.md（新しい版）と"
                          "見比べて、要る行を手で取り込み、CLAUDE.template.md は消してよい（--link は使わない。ルールが二重になるため）")
         elif link:
@@ -184,8 +196,8 @@ def plan(target, link, update=False):
     if not st.exists():
         acts.append(("置く", ROOT / ".claude" / "settings.json", st, ""))
     else:
-        acts.append(("置く", ROOT / ".claude" / "settings.json", target / ".claude" / "settings.template.json",
-                     "既存の settings.json は変えない"))
+        acts.append(template_copy(ROOT / ".claude" / "settings.json", target / ".claude" / "settings.template.json",
+                                  "既存の settings.json は変えない"))
         try:
             have = json.loads(st.read_text(encoding="utf-8")).get("permissions", {})
             tpl = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))

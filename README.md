@@ -21,7 +21,7 @@ git init && git add -A && git commit -m "init from template"
 #   gh がないときは、タグを指定する（<タグ> は https://github.com/sgtao/claude-project-template-ja/releases の版）:
 #   curl -sL https://github.com/sgtao/claude-project-template-ja/archive/refs/tags/<タグ>.tar.gz | tar xz --strip-components=1
 #   main の最新（リリース前の変更を含む）なら refs/tags/<タグ>.tar.gz の部分を refs/heads/main.tar.gz にする。
-#   手元にテンプレートのフォルダがあるときは cp -r claude-project-template-ja my-project でもよい
+#   手元にテンプレートのフォルダがあるときの手順は docs/usecases.md の「始め方」にある
 
 # 2. ヒアリングに答える（どちらか）
 python3 _tools/setup.py          # 端末で答える
@@ -113,7 +113,7 @@ git で管理するものは、次の 3 つ（と、別のリポジトリ）に�
 | 管理しない（作業用） | `.work/`（作業用コピー、試しの出力、上書き前の写しなど） | `.work/` |
 | 別のリポジトリで管理 | `03_outputs/<名前>/`（中に `.git` があるもの） | 1 つずつ足す（`doctor.py` が点検する） |
 
-セットアップや作業の途中で作られるもの（ひな形は `_templates/_<ファイル名>`）：
+セットアップや作業の途中で作られるもの（ひな形は [`_templates/`](_templates/README.md) にある）：
 
 「計画」は今の計画のフォルダ（`04_plans/<日付>_<テーマ>_v<X>-<Y>-<Z>/`）の中。それ以外は直下からのパス。
 

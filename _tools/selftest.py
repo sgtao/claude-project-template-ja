@@ -410,6 +410,14 @@ def t_cycle(tmp):
     ok(len(rows) == 2 and rows[0].startswith("締め") and rows[1].startswith("承認待ち"), f"前が「締め」、次が「承認待ち」 {[x.split(chr(0x3000))[0] for x in rows]}")
     plan = nxt / "PLAN.md"
     ptext = plan.read_text(encoding="utf-8") if plan.exists() else ""
+
+    def section(text, title):
+        m = re.search(rf"^## (?:\d+\.\s*)?{title}[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+        return m.group(1).strip() if m else ""
+
+    prev_rules = section((pf / "PLAYBOOK.md").read_text(encoding="utf-8"), "承認が必要な操作")
+    ok("コミットの方針" in prev_rules and section(ptext, "承認が必要な操作") == prev_rules,
+       "PLAN.md が、前の仕様の「承認が必要な操作」とコミットの方針を引き継ぐ")
     ok(plan.exists() and "{{" not in ptext and f"04_plans/{first}/" in ptext, "PLAN.md ができ、前の計画のフォルダを指す")
     pg = (nxt / "PROGRESS.md").read_text(encoding="utf-8") if (nxt / "PROGRESS.md").exists() else ""
     ok("計画づくり（承認待ち" in pg, "新しい計画のフォルダに PROGRESS.md ができ、現在地が承認待ちになる")
@@ -430,6 +438,7 @@ def t_cycle(tmp):
     rows = run(T / "plans.py", "list", "--root", proj).stdout.splitlines()
     ok(len(rows) == 2 and rows[0].startswith("締め") and rows[1].startswith("進行中"), "承認の後は、次の計画が「進行中」")
     ok(f"承認済み（{datetime.date.today().isoformat()}）" in spec.read_text(encoding="utf-8"), "承認の状態の表に承認の日が入る")
+    ok(section(spec.read_text(encoding="utf-8"), "承認が必要な操作") == prev_rules, "承認の後の仕様にも、承認の決まりが残る")
     pg2 = (nxt / "PROGRESS.md").read_text(encoding="utf-8")
     ok("承認待ち" not in pg2 and "進行中（承認済み" in pg2 and "最初のマイルストーンに着手" in pg2, "承認の後、PROGRESS.md の現在地が「進行中」に直る")
     ok(run(T / "check_spec.py").returncode == 0, "check_spec（引数なし）が、承認された PLAN.md の 6 節の合格条件を読んで合格する")
@@ -497,6 +506,17 @@ def t_adopt(tmp):
     r2 = run(TOOLS / "adopt.py", "--target", tgt, "--apply", "--link")
     ok(r2.returncode == 0 and (tgt / "CLAUDE.md").read_text(encoding="utf-8").count("@CLAUDE.template.md") == 1,
        "2 回目は何も重ねない（取り込みの行は 1 つのまま）")
+
+    print("adopt：直した CLAUDE.template.md は、写しを残して新しくする")
+    tf = tgt / "CLAUDE.template.md"
+    tf.write_text(tf.read_text(encoding="utf-8") + "\n目印の追記 QQT\n", encoding="utf-8")
+    r3 = run(TOOLS / "adopt.py", "--target", tgt, "--update")
+    ok("上書き" in "".join(l for l in r3.stdout.splitlines() if "CLAUDE.template.md" in l and "注意" not in l), "試しの表示で、上書きすることが分かる")
+    ok("消してよい" not in r3.stdout, "CLAUDE.md が取り込んでいる CLAUDE.template.md を「消してよい」と言わない")
+    r3 = run(TOOLS / "adopt.py", "--target", tgt, "--update", "--apply")
+    kept = list((tgt / ".work" / "backup").glob("adopt-backup-*/CLAUDE.template.md"))
+    ok(r3.returncode == 0 and "QQT" not in tf.read_text(encoding="utf-8") and any("QQT" in k.read_text(encoding="utf-8") for k in kept),
+       "上書きの前の写しが .work/backup/ に残る")
 
     print("adopt：テンプレートと同じ名前の別物があると止まる（負例）")
     for name, path, body in (("tools", "_tools/build.sh", "x\n"), ("history", "HISTORY.md", "# 自分の履歴\n")):
@@ -1625,6 +1645,8 @@ def t_migrate(tmp):
     (leg / "04_logs" / "pre-setup-2026-12-06" / "SPEC.md").write_text("元の仕様\n", encoding="utf-8")  # cpt-legacy
     (leg / "04_logs" / "odd").mkdir()  # cpt-legacy
     (leg / "04_logs" / "odd" / "x.txt").write_text("x\n", encoding="utf-8")  # cpt-legacy
+    (leg / "PLAN.md").write_text("# PLAN.md — サイクル v0-0-3\n", encoding="utf-8")
+    (leg / "MANUAL-CHECK.md").write_text("# MANUAL-CHECK.md\n", encoding="utf-8")
     args = ("migrate", "--slug", slug, "--date", date, "--version", version, "--root", leg)
     before = tree_set(leg)
     rd = run(TOOLS / "plans.py", *args)
@@ -1644,6 +1666,7 @@ def t_migrate(tmp):
     rd = run(TOOLS / "plans.py", *args)
     ok(rd.returncode == 0 and "試し" in rd.stdout and tree_set(leg) == before, "既定は試し：何も変えない")
     ok("v0-0-1" in rd.stdout and "v0-0-2" in rd.stdout and "odd" in rd.stdout, "試しの出力：版の名前のものは移す予定、そうでないものは注意に出る")
+    ok("PLAN.md" in rd.stdout and "MANUAL-CHECK.md" in rd.stdout, "旧い直下の PLAN.md・MANUAL-CHECK.md も、移す予定に出る")
     ok(run(TOOLS / "plans.py", "migrate", "--slug", "Bad_Slug", "--root", leg, "--apply").returncode != 0 and tree_set(leg) == before,
        "テーマが規則に合わないと止まり、何も変えない")
     ok(run(TOOLS / "plans.py", "migrate", "--slug", slug, "--root", fresh, "--apply").returncode != 0, "すでに計画がある（新しい構成の）フォルダには使えない")
@@ -1652,9 +1675,10 @@ def t_migrate(tmp):
     mig, new = tree_set(leg / "04_plans"), tree_set(fresh / "04_plans")
     extra = mig - new
     ok(new <= mig, f"新しい setup が作る 04_plans/ のファイルがすべてある（足りない: {sorted(new - mig)}）")
-    ok(len(extra) == 4 and any(x.endswith("v0-0-1/conversations/1201-01_old-talk.md") for x in extra)
+    ok(len(extra) == 6 and any(x.endswith(f"{pd.name}/PLAN.md") for x in extra) and any(x.endswith(f"{pd.name}/MANUAL-CHECK.md") for x in extra)
+       and any(x.endswith("v0-0-1/conversations/1201-01_old-talk.md") for x in extra)
        and any(x.endswith("v0-0-2/handoff/0101-05_old.md") for x in extra)
-       and any(x.endswith(f"{pd.name}/pre-setup-2026-12-06/SPEC.md") for x in extra), f"増えたのは締めた 2 つの計画の記録と pre-setup だけ {sorted(extra)}")
+       and any(x.endswith(f"{pd.name}/pre-setup-2026-12-06/SPEC.md") for x in extra), f"増えたのは締めた 2 つの計画の記録・pre-setup・旧い PLAN.md と MANUAL-CHECK.md だけ {sorted(extra)}")
     ok(not any((leg / n).exists() for n in ("SPEC.md", "PROGRESS.md", "KICKOFF.md")), "直下に仕様のファイル・PROGRESS.md・KICKOFF.md が残らない")
     ok((leg / "04_logs" / "odd" / "x.txt").is_file() and not (leg / "04_logs" / "v0-0-1").exists(), "版の名前でない 04_logs/odd/ は動かさず、v0-0-1 は移った")  # cpt-legacy
     rows = run(TOOLS / "plans.py", "list", "--root", leg).stdout.splitlines()

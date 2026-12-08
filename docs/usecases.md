@@ -33,7 +33,9 @@
 テンプレートを新しいフォルダに写してから、セットアップする。
 
 ```bash
-cp -r claude-project-template-ja my-project && cd my-project
+# テンプレートを git で取得したフォルダ（.git がある）の場合。履歴は写さない
+mkdir my-project && git -C claude-project-template-ja archive HEAD | tar x -C my-project && cd my-project
+#   リリースを展開したフォルダ（.git がない）なら cp -r claude-project-template-ja my-project でよい
 git init && git add -A && git commit -m "init from template"
 python3 _tools/setup.py        # または Claude Code で /cpt-setup-project
 ```
@@ -46,26 +48,26 @@ python3 _tools/setup.py        # または Claude Code で /cpt-setup-project
   知的作業・専門作業はテンプレートのもの。作り直しは `python3 _tools/gitignore.py --dir <フォルダ> --langs <言語> --force`
 
 ### 後付けの始め方
-既存のフォルダに、このテンプレートの仕組みだけを入れる。既存の CLAUDE.md・README.md・settings.json・同名のスキルは上書きしない。
+テンプレートの親フォルダで実行する。既存のフォルダに、このテンプレートの仕組みだけを入れる。既存の CLAUDE.md・README.md・settings.json・同名のスキルは上書きしない。
 
 ```bash
-python3 claude-project-template-ja/_tools/adopt.py --target ../my-app            # 試し（予定だけ出す）
-python3 claude-project-template-ja/_tools/adopt.py --target ../my-app --apply --link
-cd ../my-app && python3 _tools/doctor.py
+python3 claude-project-template-ja/_tools/adopt.py --target my-app            # 試し（予定だけ出す）
+python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --link
+cd my-app && python3 _tools/doctor.py
 ```
 
-その後、`../my-app` で Claude Code を開き、`/cpt-setup-project` で始め方に「後付け」を選ぶ。
-`../my-app` に、もとから `SPEC.md`・`PROGRESS.md`・`DECISIONS.md` などがあると、セットアップは止まる。
+その後、`my-app` で Claude Code を開き、`/cpt-setup-project` で始め方に「後付け」を選ぶ。
+`my-app` に、もとから仕様のファイル（`SPEC.md` など）・`PROGRESS.md`・`KICKOFF.md` があると、セットアップは止まる。
 `--force` で作り直すと、上書きする前のファイルを、今の計画のフォルダの `pre-setup-<日付>/` に写すので、その中身を新しい仕様の
 「今の状態（後付け）」に移す。
 
 古い版のこのテンプレートで始めたプロジェクトを新しくするときは `--update` を付ける。`_tools/`・`_templates/`・
-`_examples/hearing/` の中の同じ名前のファイルを新しくし、足りないスキルやフォルダを足す（ファイルは消さない）。
+`_examples/hearing/` の中の同じ名前のファイルと `_examples/USAGE-GUIDE.md` を新しくし、足りないスキルやフォルダを足す（ファイルは消さない）。
 プロジェクトで直したスキルと CLAUDE.md は上書きせず、違いを表示するので、見比べて手で取り込む。
 
 ```bash
-python3 claude-project-template-ja/_tools/adopt.py --target ../old-project --update          # 試し
-python3 claude-project-template-ja/_tools/adopt.py --target ../old-project --update --apply
+python3 claude-project-template-ja/_tools/adopt.py --target old-project --update          # 試し
+python3 claude-project-template-ja/_tools/adopt.py --target old-project --update --apply
 ```
 更新の後、直下に `SPEC.md` などがある旧い構成なら、プロジェクトの中で計画を `04_plans/` に移す。
 `.claude/hooks/_hooklib.py` や `record_prompt.py` が旧いという注意が出たら、テンプレートの同じファイルで置き換える
@@ -106,5 +108,5 @@ my-project/                 ← 作業台（仕様、記録、評価。このテ
 | 道具 | 役割 |
 |---|---|
 | `/cpt-handoff` | `06_handoff/` に引き継ぎメモを作り、次のセッションの最初のメッセージを示す |
-| `/cpt-next-cycle` | `cycle.py close` で今の計画を締め、`cycle.py start` で次の版の `PLAN.md` を承認待ちで作る。承認は `plans.py approve` |
+| `/cpt-next-cycle` | `cycle.py close --apply` で今の計画を締め、`cycle.py start` で次の版の `PLAN.md` を承認待ちで作る。承認は `plans.py approve` |
 | `conv.py toc・find・show` | `02_conversations/` と、締めた計画のフォルダの `conversations/` を調べる |

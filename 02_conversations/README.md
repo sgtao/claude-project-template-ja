@@ -9,7 +9,7 @@
 ## 記録を作る・足す
 ```bash
 python3 _tools/conv.py new setup-spec --title "仕様づくり"
-python3 _tools/conv.py add --q-title "合格条件の案" --q-file .work/q.txt --a-file .work/a.md --changed SPEC.md
+python3 _tools/conv.py add --q-title "合格条件の案" --q-file .work/q.txt --a-file .work/a.md --changed 03_outputs/report.md
 ```
 
 ## 記録を調べる（使い方）
