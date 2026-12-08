@@ -57,9 +57,10 @@
    git grep -n 01_sources -- . ':(exclude)_tools'
    ```
 6. `.gitignore` の、資料や記録のフォルダを丸ごと無視する行（`# local settings` の下の `00_references` など）を消します。`# --- claude-project-template-ja ---` の下の行は残します。古い控え `02_conversations/.pending/` が残っていることがあるので、その行も残します。消した後に `git status` を見て、公開してはいけないファイルがないことを確かめてからコミットします
-7. `CLAUDE.md` は上書きされません。どちらかで扱います
-   - `CLAUDE.md` に `@CLAUDE.template.md` の行がある（後付けで入れた）：`CLAUDE.md` は置き換えません。`CLAUDE.template.md` は手順 2 で新しくなっています（直していた場合の写しは `.work/backup/`）
-   - その行がない：**古いままだと、移した後の仕様を見つけられません。** 自分で直していなければ `CLAUDE.template.md` の中身で置き換えます。直していれば、固有の決まりを `RULE.md` に移してから置き換えます
+7. `CLAUDE.md` は上書きされません。当てはまるもので扱います
+   - `CLAUDE.md` に `@CLAUDE.template.md` の行がある（後付けで入れた）：`CLAUDE.md` は置き換えません。`CLAUDE.template.md` は手順 2 で新しくなっています。`CLAUDE.template.md` を直していた場合は、`.work/backup/` の写しから、その決まりを `RULE.md` に移します
+   - 後付けで入れたが、その行がない（`CLAUDE.md` は自分で書いたもの）：**置き換えません。** 末尾に `@CLAUDE.template.md` の 1 行を足します
+   - テンプレートから始めた（その行がない）：**古いままだと、移した後の仕様を見つけられません。** 自分で直していなければ `CLAUDE.template.md` の中身で置き換えます。直していれば、固有の決まりを `RULE.md` に移してから置き換えます
 8. `HISTORY.md` と各フォルダの `README.md`（`01_docs/`・`05_evals/`・`06_handoff/` など）も上書きされず、旧い案内のままです。直していなければ、テンプレートのもので置き換えます。`.claude/settings.template.json` があれば、足りない行を `settings.json` に取り込んでから消します
 9. 旧い名前のスキルのフォルダ（`.claude/skills/setup-project/` など）は残ります。直した内容を `cpt-` のほうに取り込んでから消してください。残すと両方が呼べます
 10. `python3 _tools/doctor.py` で確かめます

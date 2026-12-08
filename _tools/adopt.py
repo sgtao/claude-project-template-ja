@@ -182,8 +182,9 @@ def plan(target, link, update=False):
             notes.append("CLAUDE.md は CLAUDE.template.md を取り込んでいる。新しい版にするので、CLAUDE.template.md は消さない。"
                          "CLAUDE.md の固有の決まりはそのまま残る")
         elif update:
-            notes.append("CLAUDE.md は古い版のテンプレートから始めたものとして扱い、変えない。CLAUDE.template.md（新しい版）と"
-                         "見比べて、要る行を手で取り込み、CLAUDE.template.md は消してよい（--link は使わない。ルールが二重になるため）")
+            notes.append("CLAUDE.md は変えない。テンプレートから始めたプロジェクトなら、CLAUDE.template.md（新しい版）と見比べて"
+                         "要る行を手で取り込み、CLAUDE.template.md は消してよい（--link は使わない。ルールが二重になるため）。"
+                         "後付けで、CLAUDE.md が自分で書いたものなら、置き換えずに末尾へ「@CLAUDE.template.md」を 1 行足す")
         elif link:
             if "@CLAUDE.template.md" in claude.read_text(encoding="utf-8"):
                 notes.append("CLAUDE.md はすでに @CLAUDE.template.md を取り込んでいる")

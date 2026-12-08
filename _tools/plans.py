@@ -345,9 +345,10 @@ def plan_migration(root, slug, version="v0-1-0", date=None):
     for k, _, dst in acts:
         if k == "移す" and Path(dst).exists():
             raise ValueError(f"移し先 {_rel(dst, root)} がすでにあります")
-    if (root / "PLAN.md").is_file():
-        notes.append("直下の PLAN.md（旧いサイクルの計画）も今の計画のフォルダに移します。仕様のファイルに反映していない内容があれば、"
-                     "移した後に取り込んでください")
+    extra_docs = [n for n in ("PLAN.md", "MANUAL-CHECK.md") if (root / n).is_file()]
+    if extra_docs:
+        notes.append(f"直下の {'・'.join(extra_docs)} も今の計画のフォルダに移します。このテンプレートと関係のない同名の文書なら、"
+                     "実行の前に名前を変えてください。PLAN.md に未承認や未反映の内容があれば、移した後に仕様のファイルに取り込んでください")
     hook = root / ".claude" / "hooks" / "_hooklib.py"
     if hook.is_file() and "plan_doc" not in hook.read_text(encoding="utf-8"):
         notes.append(".claude/hooks/_hooklib.py が旧い版です。直下の仕様しか見ないので、移した後はセットアップ前とみなされ、"
