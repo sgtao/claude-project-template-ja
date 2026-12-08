@@ -588,7 +588,11 @@ def t_adopt(tmp):
     (old / "04_evals").mkdir()
     (old / "05_logs").mkdir()
     (old / "_tools" / "check_spec.py").write_text((TOOLS / "check_spec.py").read_text(encoding="utf-8") + "\n", encoding="utf-8")
-    r0 = run(TOOLS / "adopt.py", "--target", old, "--update")
+    # 印の検査は、実際のリポジトリの履歴に頼らない（ダウンロードした写しや浅い clone には履歴がない）。検査用に履歴つきのテンプレートを作る
+    hist = tmp / "tpl-hist"
+    shutil.copytree(ROOT, hist, ignore=shutil.ignore_patterns(".git", ".work", "__pycache__"))
+    git(hist, "init", "-q"); git(hist, "add", "-A"); git(hist, "commit", "-q", "-m", "v1"); git(hist, "commit", "-q", "--allow-empty", "-m", "v2")
+    r0 = run(hist / "_tools" / "adopt.py", "--target", old, "--update")
     marked = [l for l in r0.stdout.splitlines() if "プロジェクトで直した" in l]
     ok(any("_tools/setup.py" in l for l in marked), "--update の試し：直したファイルに印を付ける")
     ok(not any("check_cases.py" in l for l in marked), "--update：足りないファイルを足すだけのものに印は付けない")
