@@ -350,6 +350,10 @@ def plan_migration(root, slug, version="v0-1-0", date=None):
         notes.append(".claude/hooks/_hooklib.py が旧い版です。直下の仕様しか見ないので、移した後はセットアップ前とみなされ、"
                      "会話の記録の確認などのフックが黙って止まります。テンプレートの同じファイルで置き換えてください"
                      "（自分で直した箇所があれば手で取り込む）")
+    prompt_hook = root / ".claude" / "hooks" / "record_prompt.py"
+    if prompt_hook.is_file() and "parents=True" not in prompt_hook.read_text(encoding="utf-8"):
+        notes.append(".claude/hooks/record_prompt.py が旧い版です。.work/ がまだない場所（複製した直後など）では、"
+                     "質問の原文の控えが黙って失敗します。テンプレートの同じファイルで置き換えてください")
     if logs.is_dir():
         notes.append("移した後の 04_logs/ には README.md などが残ります。この版では使わないので、不要なら承認を得て消してください")  # cpt-legacy
     return acts, notes

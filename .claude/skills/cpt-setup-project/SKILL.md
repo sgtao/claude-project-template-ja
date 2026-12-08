@@ -45,4 +45,4 @@ description: テンプレートから始めたリポジトリの初期セット�
 ## やらないこと
 - セットアップの途中で、SPEC.md・BRIEF.md・PLAYBOOK.md の中身を作り込まない（それは KICKOFF の仕事）
 - 作成済みの SPEC.md／BRIEF.md／PLAYBOOK.md を、確認なしで上書きしない（`--force` は承認の後）
-- `_templates/` のひな形を直接書き換えない（直下に作られたファイルを編集する）
+- `_templates/` のひな形を直接書き換えない（作られたファイルを編集する）

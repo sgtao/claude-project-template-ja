@@ -7,7 +7,7 @@ description: セッションを終える前に、引き継ぎメモ（06_handoff
 
 ## 手順
 
-1. **材料を集める**：`PROGRESS.md`、仕様のファイル（SPEC.md・BRIEF.md・PLAYBOOK.md）、`PLAN.md`（あれば）、
+1. **材料を集める**：今の計画のフォルダ（`python3 _tools/plans.py current` で分かる）の `PROGRESS.md`、仕様のファイル（SPEC.md・BRIEF.md・PLAYBOOK.md）、`PLAN.md`（あれば）、
    `DECISIONS.md` の今日の行、`git status`、`git log --oneline -10`、このセッションの会話の記録。
 2. **事実を確かめる**：「済んだ」と書く項目は、コミットや検査の結果で確かめる。
    承認待ち・未実施の操作（push、削除、公開など）は、済んだこととして書かない。未コミットの変更があれば、そのことを書く。

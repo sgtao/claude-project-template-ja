@@ -1634,6 +1634,12 @@ def t_migrate(tmp):
     ok("_hooklib.py が旧い版" in run(TOOLS / "plans.py", *args).stdout, "旧いフックがあると、置き換えるように注意を出す")
     shutil.copy2(TOOLS.parent / ".claude" / "hooks" / "_hooklib.py", leg / ".claude" / "hooks" / "_hooklib.py")
     ok("_hooklib.py が旧い版" not in run(TOOLS / "plans.py", *args).stdout, "新しいフックなら、注意を出さない")
+    # _hooklib.py だけを置き換えても、旧い record_prompt.py は .work/ のない複製先で控えに失敗する
+    rp = leg / ".claude" / "hooks" / "record_prompt.py"
+    rp.write_text("d = h.pending_dir(root)\nd.mkdir(exist_ok=True)\n", encoding="utf-8")
+    ok("record_prompt.py が旧い版" in run(TOOLS / "plans.py", *args).stdout, "旧い record_prompt.py があると、置き換えるように注意を出す")
+    shutil.copy2(TOOLS.parent / ".claude" / "hooks" / "record_prompt.py", rp)
+    ok("record_prompt.py が旧い版" not in run(TOOLS / "plans.py", *args).stdout, "新しい record_prompt.py なら、注意を出さない")
     before = tree_set(leg)
     rd = run(TOOLS / "plans.py", *args)
     ok(rd.returncode == 0 and "試し" in rd.stdout and tree_set(leg) == before, "既定は試し：何も変えない")

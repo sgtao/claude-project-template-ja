@@ -28,7 +28,7 @@
 
 ```bash
 python3 _tools/setup.py --answers _examples/answers/browser-game.json --out .work/try   # 試し書き
-python3 _tools/check_spec.py SPEC.md
+python3 _tools/check_spec.py                  # 今の計画の仕様のファイル
 python3 _tools/check_ledger.py --doc 03_outputs/report.md --units 01_docs/units.txt
 python3 _tools/seed_errors.py seed --in 03_outputs/report.md --out .work/seeded.md --key .work/key.json
 python3 _tools/seed_errors.py score --key .work/key.json --report .work/review.md

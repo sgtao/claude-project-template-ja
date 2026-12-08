@@ -5,6 +5,8 @@ description: 成果物を、機械検査・実物の通し・独立した審査�
 
 # cpt-verify：4 段で確かめる
 
+仕様のファイル・`PROGRESS.md`・`MANUAL-CHECK.md` は、今の計画のフォルダ（`python3 _tools/plans.py current` で分かる）に置く。
+
 ## 1. 機械検査
 - 仕様の点検：`python3 _tools/check_spec.py`
 - 制作：SPEC.md の合格条件ごとの検査（テスト、計測、キーフレームの画像）を、すべて実行する

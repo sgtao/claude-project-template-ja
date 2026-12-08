@@ -9,7 +9,7 @@ description: 依頼を、最初の質問 1 回のあと止まらずに一気通�
 
 ## 手順
 
-1. **材料を読む**：記入済みの仕様のファイル（`SPEC.md`・`BRIEF.md`・`PLAYBOOK.md`）、`PROGRESS.md`、`DECISIONS.md`、
+1. **材料を読む**：今の計画のフォルダ（`python3 _tools/plans.py current` で分かる）の、記入済みの仕様のファイル（`SPEC.md`・`BRIEF.md`・`PLAYBOOK.md`）と `PROGRESS.md`、直下の `DECISIONS.md`、
    依頼に関係しそうな資料（`01_docs/` など、依頼に書かれていないものも）を、一覧してから開く。
    仕様のファイルがどれもない（セットアップ前）なら、始めずに `/cpt-setup-project` を案内する。
 2. **聞くことを決めて、1 回で聞く**：仮の前提では答えが無意味になる点だけを、まとめて 1 回で聞く。

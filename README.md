@@ -30,7 +30,7 @@ python3 _tools/setup.py          # 端末で答える
 # 3. 点検する（「合格条件の点検」だけ NG なのは、この時点では正常）
 python3 _tools/doctor.py
 
-# 4. Claude Code を開き、KICKOFF.md の枠の中を最初のメッセージとして渡す
+# 4. Claude Code を開き、04_plans/<今の計画>/KICKOFF.md の枠の中を最初のメッセージとして渡す
 ```
 
 進行中の既存プロジェクトに入れるときは、手順 1 の代わりに、テンプレートの親フォルダで次を実行する
@@ -42,17 +42,22 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app            # 
 python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --link
 ```
 
+古い版のこのテンプレートで始めたプロジェクトを新しくするときは、[CHANGELOG](CHANGELOG) の「0.0.3 から更新する人へ」の順に行う。
+
 ヒアリングの答えは `_examples/answers/current.json` に残る（やり直しや `--answers` での再実行に使う）。
 個人情報や秘密を答えに書いたときは、コミットの前に消すか `.gitignore` に入れる。
 
-テンプレートの直下には、仕様や記憶のファイルはまだない。ひな形は `_templates/` にあり、
-ヒアリングの後で、選んだ型に必要なものだけが直下に作られる。
+テンプレートには、仕様や記憶のファイルはまだない。ひな形は `_templates/` にあり、
+ヒアリングの後で、選んだ型に必要なものだけが作られる。版ごとの文書は、計画のフォルダ
+`04_plans/<YYMMDD>_<テーマ>_v<X>-<Y>-<Z>/`（例：`261206_shooting-game_v0-1-0`）に入り、版をまたぐ台帳は直下に残る。
 
-| 対象 | セットアップで直下に作られるファイル |
-|---|---|
-| 制作 | `SPEC.md`、`PROGRESS.md`、`DECISIONS.md`、`KICKOFF.md` |
-| 知的作業 | `BRIEF.md`、`LEDGER.csv`、`PROGRESS.md`、`DECISIONS.md`、`KICKOFF.md` |
-| 専門作業 | `PLAYBOOK.md`、`05_evals/cases.csv`、`PROGRESS.md`、`DECISIONS.md`、`KICKOFF.md` |
+| 対象 | 計画のフォルダに作られるファイル | 直下に作られるファイル |
+|---|---|---|
+| 制作 | `SPEC.md`、`PROGRESS.md`、`KICKOFF.md` | `DECISIONS.md` |
+| 知的作業 | `BRIEF.md`、`PROGRESS.md`、`KICKOFF.md` | `DECISIONS.md`、`LEDGER.csv` |
+| 専門作業 | `PLAYBOOK.md`、`PROGRESS.md`、`KICKOFF.md` | `DECISIONS.md`、`05_evals/cases.csv` |
+
+どれが今の計画かは、[`04_plans/README.md`](04_plans/README.md) の表（`python3 _tools/plans.py list`）で分かる。
 
 始め方（後付け・移行・複製して改造）を選ぶと、仕様のファイルに「今の状態」「移行元と移行先」「複製元」の節と、
 それに合う最初のマイルストーンが入る。
@@ -110,17 +115,19 @@ git で管理するものは、次の 3 つ（と、別のリポジトリ）に�
 
 セットアップや作業の途中で作られるもの（ひな形は `_templates/_<ファイル名>`）：
 
+「計画」は今の計画のフォルダ（`04_plans/<日付>_<テーマ>_v<X>-<Y>-<Z>/`）の中。それ以外は直下からのパス。
+
 | ファイル | 役割 | いつ |
 |---|---|---|
-| `SPEC.md`／`BRIEF.md`／`PLAYBOOK.md` | 仕様と合格条件の正本（対象ごとに 1 つ） | セットアップ |
+| `SPEC.md`／`BRIEF.md`／`PLAYBOOK.md` | 計画：仕様と合格条件の正本（対象ごとに 1 つ） | セットアップ |
 | `LEDGER.csv` | 証拠台帳（資料から拾った事実と出所） | セットアップ（知的作業） |
 | `05_evals/cases.csv` | 評価ケース表（正例・境界・負例） | セットアップ（専門作業） |
-| `PROGRESS.md` | 現在地、チェックリスト、次の一手。セッションをまたぐ記憶 | セットアップ |
+| `PROGRESS.md` | 計画：現在地、チェックリスト、次の一手。セッションをまたぐ記憶 | セットアップ |
 | `DECISIONS.md` | 決めたことと、失敗から決めたルールの台帳 | セットアップ |
-| `KICKOFF.md` | 最初のプロンプト（対象と始め方で中身が違う） | セットアップ |
+| `KICKOFF.md` | 計画：最初のプロンプト（対象と始め方で中身が違う） | セットアップ |
 | `06_handoff/` | 引き継ぎメモ（日付と連番のファイル） | `/cpt-handoff` |
-| `MANUAL-CHECK.md` | 対話でしか確かめられない動作を、人が確かめる手順 | `/cpt-verify` |
-| `PLAN.md` | 次の版の改修計画（承認の後、仕様のファイルに反映する） | `/cpt-next-cycle` |
+| `MANUAL-CHECK.md` | 計画：対話でしか確かめられない動作を、人が確かめる手順 | `/cpt-verify` |
+| `PLAN.md` | 計画：次の版の改修計画（承認すると、仕様のファイルになる） | `/cpt-next-cycle` |
 
 セットアップをやり直すときは `python3 _tools/setup.py --force`。`DECISIONS.md`・`LEDGER.csv`・`05_evals/cases.csv` は
 書き足していく台帳なので、`--force` でも上書きしない。
@@ -155,8 +162,8 @@ effort は、Opus は medium、Sonnet は high から始め、検査で落ちる
 ## テンプレートを育てる
 プロジェクトで `/cpt-retro` や `/cpt-next-cycle` から生まれたルールや検査のうち、ほかのプロジェクトでも使えるものは、
 このテンプレートに戻す。質問を足すときは `_examples/hearing/questions.json` と
-`_templates/` のひな形に、同じ名前の `{{KEY}}` を置く。ひな形を直したら、直下の `SPEC.md` などではなく
-`_templates/` のほうを直す（直下のファイルは、テンプレートには入れない）。
+`_templates/` のひな形に、同じ名前の `{{KEY}}` を置く。ひな形を直すときは、作られた `SPEC.md` などではなく
+`_templates/` のほうを直す（計画のフォルダや台帳は、テンプレートには入れない）。
 
 直したら、テンプレートの自己検査を通す（12 通りのセットアップ、検査の正例と負例、サイクル、後付けを一時フォルダで試す）。
 

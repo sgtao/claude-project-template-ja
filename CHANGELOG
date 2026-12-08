@@ -1,3 +1,59 @@
+## [0.1.0] - 2026-12-08
+
+版ごとの計画の置き場、git で管理するものの区分、スキルの名前を整えました。**0.0.3 までのプロジェクトとは構成が変わります**（下の「0.0.3 から更新する人へ」）。
+
+### 計画は `04_plans/` に版ごとに置く
+- 仕様のファイル（SPEC.md／BRIEF.md／PLAYBOOK.md）・`PROGRESS.md`・`KICKOFF.md` は、直下ではなく `04_plans/<YYMMDD>_<テーマ>_v<X>-<Y>-<Z>/` に作ります。直下に残るのは、版をまたぐ台帳（`DECISIONS.md`・`RULE.md`・`LEDGER.csv`・`05_evals/cases.csv`）です
+- どれが今の計画かは `04_plans/README.md` の表（進行中・承認待ち・締め）で分かります。`_tools/plans.py` が一覧・承認・旧い構成からの移行を行います
+- `/cpt-next-cycle` は、今の計画を「締め」にして、次の版のフォルダを「承認待ち」で作ります。会話・引き継ぎ・評価の記録は移しません。`04_logs/` は使いません
+
+### git で管理するものを分ける
+- 管理しない：`00_references/` の中身（秘匿の資料・個人情報を含む資料を置く。README だけ追跡）と `.work/`（作業用）
+- 管理する：`01_docs/`・`02_conversations/`・`04_plans/`・`05_evals/`・`06_handoff/`・`03_outputs/`
+- 控え・写し・試しの出力は `.work/` の下にまとめました。`doctor.py` は、`00_references/` の中身が追跡されていると NG にします
+
+### スキル名に `cpt-` を付けた
+| 旧い名前 | 新しい名前 |
+|---|---|
+| `/setup-project` | `/cpt-setup-project` |
+| `/milestone` | `/cpt-milestone` |
+| `/go` | `/cpt-go` |
+| `/verify` | `/cpt-verify` |
+| `/handoff` | `/cpt-handoff` |
+| `/next-cycle` | `/cpt-next-cycle` |
+| `/retro` | `/cpt-retro` |
+
+旧い名前の別名は置いていません。
+
+### 決まりと案内
+- `RULE.md`：プロジェクトごとの決まりを書くファイルです。`CLAUDE.md` が読み込みます。更新やセットアップでは上書きしません。`/cpt-retro` のルールの提案先も `RULE.md` です
+- `/cpt-help` と `_examples/USAGE-GUIDE.md`：「何ができるか」「どれを使うか」に、読むだけで答えます
+
+### 0.0.3 から更新する人へ
+始める前に、プロジェクトをコミットしてください（戻せるようにするため）。順番どおりに行います。
+
+1. `01_sources/` があれば、先にプロジェクトで `git mv 01_sources 01_docs` を実行してコミットします（後にすると、2 つのフォルダが並びます）
+2. テンプレートの親フォルダから、試し → 実行の順に更新します
+
+   ```bash
+   python3 claude-project-template-ja/_tools/adopt.py --target <プロジェクト> --update
+   python3 claude-project-template-ja/_tools/adopt.py --target <プロジェクト> --update --apply
+   ```
+3. フックの 2 つのファイル（`.claude/hooks/_hooklib.py`・`record_prompt.py`）は上書きされません。テンプレートの同じファイルで置き換えます（自分で直した箇所は手で取り込む）。置き換えないと、会話の記録の確認や質問の控えが黙って止まります
+4. プロジェクトの中で、計画を `04_plans/` に移します（セットアップ済みの場合）
+
+   ```bash
+   python3 _tools/plans.py migrate --slug <テーマ>
+   python3 _tools/plans.py migrate --slug <テーマ> --apply
+   ```
+5. `.gitignore` の、資料や記録のフォルダを丸ごと無視する行（`# local settings` の下の `00_references` など）を消します。`# --- claude-project-template-ja ---` の下の行は残します。古い控え `02_conversations/.pending/` が残っていることがあるので、その行も残します。消した後に `git status` を見て、公開してはいけないファイルがないことを確かめてからコミットします
+6. `CLAUDE.md` と `HISTORY.md` は上書きされません。**古いままだと、移した後の仕様を見つけられません。** 自分で直していなければ、`CLAUDE.template.md` の中身で `CLAUDE.md` を置き換え、`HISTORY.md` はテンプレートのもので置き換えます。直していれば、固有の決まりを `RULE.md` に移してから置き換えます
+7. 旧い名前のスキルのフォルダ（`.claude/skills/setup-project/` など）は残ります。直した内容を `cpt-` のほうに取り込んでから消してください。残すと両方が呼べます
+8. `python3 _tools/doctor.py` で確かめます
+
+`04_logs/` の締めた記録は、`migrate` が版の名前のもの（`v0.0.1` の形）を `04_plans/` の締めた計画に移します。ほかのフォルダは残り、名前が表示されます。
+
+-----
 ## [0.0.3] - 2026-11-29
 
 作業軽減機能およびミス防止点検機能の追加

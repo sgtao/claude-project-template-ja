@@ -68,13 +68,15 @@ python3 claude-project-template-ja/_tools/adopt.py --target ../old-project --upd
 python3 claude-project-template-ja/_tools/adopt.py --target ../old-project --update --apply
 ```
 更新の後、直下に `SPEC.md` などがある旧い構成なら、プロジェクトの中で計画を `04_plans/` に移す。
-`.claude/hooks/_hooklib.py` が旧いという注意が出たら、テンプレートの同じファイルで置き換える
-（置き換えないと、移した後は会話の記録の確認などのフックが黙って止まる）。
+`.claude/hooks/_hooklib.py` や `record_prompt.py` が旧いという注意が出たら、テンプレートの同じファイルで置き換える
+（置き換えないと、会話の記録の確認や質問の原文の控えが黙って止まる）。
 
 ```bash
 python3 _tools/plans.py migrate --slug my-app            # 試し（予定と注意を出す）
 python3 _tools/plans.py migrate --slug my-app --apply
 ```
+
+このほかに手で行うこと（`.gitignore`、旧い名前のスキル、`CLAUDE.md`）は、[CHANGELOG](../CHANGELOG) の「0.0.3 から更新する人へ」にある。
 
 `--link` は、既存の CLAUDE.md の末尾に `@CLAUDE.template.md` の 1 行を足す（ルールが食い違うときは、既存のほうを優先する）。
 
