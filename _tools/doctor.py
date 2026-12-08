@@ -23,7 +23,7 @@ REQUIRED = ["README.md", "CLAUDE.md", "HISTORY.md", "RULE.md", ".gitignore", ".c
             "_tools/conv.py", "_tools/setup.py", "_tools/check_spec.py", "_tools/check_cases.py",
             "_tools/check_skill.py", "_tools/selftest.py", "_tools/cycle.py", "_tools/handoff.py", "_tools/gitignore.py",
             "_tools/common_git.py", "_tools/status.py", "_tools/harvest.py", "_tools/check_publish.py", "_tools/adopt.py",
-            "_tools/plans.py", "04_plans/README.md", "00_references/README.md", "01_docs/README.md", "03_outputs/README.md",
+            "_tools/plans.py", "_tools/skills_ext.py", "04_plans/README.md", "00_references/README.md", "01_docs/README.md", "03_outputs/README.md",
             ".claude/hooks/_hooklib.py", ".claude/hooks/session_start.py", ".claude/hooks/record_prompt.py",
             ".claude/hooks/check_record.py", ".claude/hooks/config.json", ".claude/publish-allow.txt",
             "_templates/_gitignore.template", "_templates/gitignore/Python.gitignore",
@@ -93,7 +93,7 @@ def main():
         report((ROOT / f).exists(), f, "テンプレートから取り直す")
 
     print("設定ファイルの形式")
-    for f in [".claude/settings.json", ".mcp.json", ".mcp.json.example", "_examples/hearing/questions.json"]:
+    for f in [".claude/settings.json", ".mcp.json", ".mcp.json.example", "_examples/hearing/questions.json", "skills-lock.json"]:
         p = ROOT / f
         if p.exists():
             try:
@@ -198,6 +198,12 @@ def main():
 
     print("成果物のリポジトリ")
     output_repo_section(report)
+
+    print("外から入れるスキル")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import skills_ext
+    note = skills_ext.notice(ROOT)
+    print(f"  --  注意 {note}" if note else f"  --  {skills_ext.NAME}: " + ("入っている" if skills_ext.installed(ROOT) else "記録（skills-lock.json）にない"))
 
     print("環境")
     report(sys.version_info >= (3, 9), f"Python {sys.version.split()[0]}（3.9 以上）")

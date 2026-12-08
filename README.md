@@ -30,6 +30,9 @@ python3 _tools/setup.py          # 端末で答える
 # 3. 点検する（「合格条件の点検」だけ NG なのは、この時点では正常）
 python3 _tools/doctor.py
 
+#    find-skills（スキルを探すスキル）は、手順 2 の最後に聞かれる。入れなかったときは、後で次を実行する（Node.js 22.20 以上）:
+#    DISABLE_TELEMETRY=1 npx --yes skills@1.10.1 install --frozen-lockfile -a claude-code
+
 # 4. Claude Code を開き、04_plans/<今の計画>/KICKOFF.md の枠の中を最初のメッセージとして渡す
 ```
 
@@ -97,7 +100,8 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | `06_handoff/` | 引き継ぎメモ（セッションの区切りごと） |
 | `_tools/` | 検査・記録・セットアップのスクリプト（Python の標準ライブラリだけで動く）→ [一覧](_tools/README.md) |
 | `_examples/` | ヒアリングの質問、答えとプロンプトの見本、検査の見本 → [説明](_examples/README.md) |
-| `.claude/skills/` | スキル：`cpt-setup-project`、`cpt-milestone`、`cpt-go`、`cpt-verify`、`cpt-handoff`、`cpt-next-cycle`、`cpt-retro`、`cpt-help` |
+| `.claude/skills/` | スキル：`cpt-setup-project`、`cpt-milestone`、`cpt-go`、`cpt-verify`、`cpt-handoff`、`cpt-next-cycle`、`cpt-retro`、`cpt-help`、`cpt-grill-me` |
+| `skills-lock.json` | 外から入れるスキルの記録（find-skills。本体は同梱しない） |
 | `.claude/agents/` | サブエージェント：`reviewer`（Opus、審査）、`implementer`（Sonnet、実装） |
 | `.claude/settings.json` | 権限とフックの初期設定 |
 | `.claude/hooks/` | フック：起動時の点検（仕様と状態・次の一手・最新の引き継ぎメモ・待ち・未コミットの 5 行）、質問の原文の控え、記録の漏れの知らせ（1 回だけ）。止めるときは `config.json` を直す（`record_check`：remind／notify／off、`session_status`：on／off）。git の履歴があるリポジトリで使う |
@@ -111,6 +115,7 @@ git で管理するものは、次の 3 つ（と、別のリポジトリ）に�
 | 管理する | `01_docs/`・`02_conversations/`・`03_outputs/`（別のリポジトリにしないとき）・`04_plans/`・`05_evals/`・`06_handoff/` | 書かない |
 | 管理しない（参照のみ） | `00_references/` の中身。秘匿の資料・個人情報を含む資料を置く。人が置くのはよい。Claude は更新しない | `00_references/*` と `!00_references/README.md`（README だけ追跡する） |
 | 管理しない（作業用） | `.work/`（作業用コピー、試しの出力、上書き前の写しなど） | `.work/` |
+| 管理しない（取り直せる） | 外から入れたスキルの本体（`.agents/skills/`）と、そこへのリンク。記録の `skills-lock.json` は管理する | `.agents/skills/` と `.claude/skills/find-skills` |
 | 別のリポジトリで管理 | `03_outputs/<名前>/`（中に `.git` があるもの） | 1 つずつ足す（`doctor.py` が点検する） |
 
 セットアップや作業の途中で作られるもの（ひな形は [`_templates/`](_templates/README.md) にある）：
@@ -157,7 +162,7 @@ effort は、Opus は medium、Sonnet は high から始め、検査で落ちる
 - Claude Code
 - Python 3.9 以上（追加のパッケージは不要）
 - git
-- MCP を使う場合だけ Node.js（`npx`）
+- MCP か find-skills を使う場合だけ Node.js（`npx`。find-skills は 22.20 以上）
 
 ## テンプレートを育てる
 プロジェクトで `/cpt-retro` や `/cpt-next-cycle` から生まれたルールや検査のうち、ほかのプロジェクトでも使えるものは、

@@ -3,6 +3,7 @@
 
 標準出力は Claude の文脈に入る。どんな失敗でも終了コード 0（セッションを止めない）。
 .claude/hooks/config.json の session_status が off なら、何も出さない。
+find-skills が入っていなければ 1 行足す（find_skills_notice が off なら足さない）。
 プロジェクトのフォルダ：環境変数 CLAUDE_PROJECT_DIR、なければ入力 JSON の cwd、なければこのファイルの 2 つ上のフォルダ。
 """
 import json
@@ -14,10 +15,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def session_status_on():
+def switch_on(key):
     try:
         cfg = json.loads((HERE / "config.json").read_text(encoding="utf-8"))
-        return str(cfg.get("session_status", "on")).strip().lower() != "off"
+        return str(cfg.get(key, "on")).strip().lower() != "off"
     except Exception:
         return True  # 設定が読めなければ既定の on
 
@@ -37,7 +38,7 @@ def project_dir():
 
 
 def main():
-    if not session_status_on():
+    if not switch_on("session_status"):
         return
     root = project_dir()
     out = "（起動時の点検）\n"
@@ -48,6 +49,16 @@ def main():
         out += (text or "点検を実行できませんでした（_tools/status.py の出力が空）") + "\n"
     except Exception:
         out += "点検を実行できませんでした（_tools/status.py が動かない）\n"
+    try:
+        if switch_on("find_skills_notice"):
+            sys.dont_write_bytecode = True
+            sys.path.insert(0, str(root / "_tools"))
+            import skills_ext
+            note = skills_ext.notice(root)
+            if note:
+                out += note + "\n"
+    except Exception:
+        pass  # 古い _tools/ などで読めなくても、点検は出す
     sys.stdout.buffer.write(out.encode("utf-8"))
     sys.stdout.buffer.flush()
 

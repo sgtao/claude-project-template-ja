@@ -1845,7 +1845,7 @@ def t_names(tmp):
 
 # 旧いスキル名（SPEC の A3）。検査の式に文字がそのまま出ないよう、分けて書く
 OLD_SKILLS = ["setup-" + "project", "mile" + "stone", "g" + "o", "ver" + "ify", "hand" + "off", "next-" + "cycle", "ret" + "ro"]
-SKILL_NAMES = ["cpt-" + n for n in OLD_SKILLS] + ["cpt-help"]
+SKILL_NAMES = ["cpt-" + n for n in OLD_SKILLS] + ["cpt-help", "cpt-grill-me"]
 OLD_ALT = "(?:" + "|".join(OLD_SKILLS) + ")"
 SKILL_SEARCHES = [r"(^|[^A-Za-z0-9_./-])/" + OLD_ALT + r"([^a-z0-9-]|$)", r"skills/" + OLD_ALT + r"/",
                   "`" + OLD_ALT + "`", r"^name: " + OLD_ALT + r"$"]
@@ -1863,12 +1863,23 @@ def old_skill_lines(files):
     return out
 
 
+def unlisted_skills(folders, locked):
+    """cpt- でなく、skills-lock.json にもないスキルのフォルダ。"""
+    return sorted(n for n in folders if not n.startswith("cpt-") and n not in locked)
+
+
 def t_skills(tmp):
     """スキル名の cpt- 化（SPEC の A3、合格条件 4）。"""
     print("skills：.claude/skills/ のフォルダ")
     sk = ROOT / ".claude" / "skills"
     have = sorted(d.name for d in sk.iterdir() if d.is_dir())
-    ok(have == sorted(SKILL_NAMES), f"cpt- を付けた {len(SKILL_NAMES)} 個だけがある {have}")
+    own = [n for n in have if n.startswith("cpt-")]
+    ok(own == sorted(SKILL_NAMES), f"cpt- を付けたスキルは {len(SKILL_NAMES)} 個 {own}")
+    lock = ROOT / "skills-lock.json"
+    locked = set(json.loads(lock.read_text(encoding="utf-8")).get("skills", {})) if lock.is_file() else set()
+    ok(not unlisted_skills(have, locked), f"cpt- 以外のフォルダは skills-lock.json に載るものだけ {unlisted_skills(have, locked)}")
+    ok(unlisted_skills(["cpt-go", "find-skills", "x"], {"find-skills"}) == ["x"], "負例：記録にないフォルダを見つける")
+    have = own
     r = run(TOOLS / "check_skill.py", *(sk / n for n in have))
     ok(r.returncode == 0 and "警告" not in r.stdout.replace("警告 0", ""), f"すべて check_skill.py を通る（name とフォルダ名も一致） {r.stdout.strip()[-120:]!r}")
 
@@ -1940,6 +1951,162 @@ def t_guide(tmp):
     ok("USAGE-GUIDE.md" in h and "status.py" in h, "案内の読み先と、現状を聞かれたときの回し先（status.py）が書かれている")
 
 
+FS_ARGS = ["--yes", "skills@1.10.1", "install", "--frozen-lockfile", "-a", "claude-code"]
+
+
+def fake_npx(folder, code=0):
+    """PATH の先頭に置く偽の npx。呼ばれた引数・DISABLE_TELEMETRY・場所を log に書き、code で終わる。ネットは使わない。"""
+    folder.mkdir(parents=True, exist_ok=True)
+    log = folder / "npx.log"
+    f = folder / "npx"
+    f.write_text("#!/bin/sh\n{ pwd; echo \"$DISABLE_TELEMETRY\"; printf '%%s\\n' \"$@\"; } >> '%s'\nexit %d\n" % (log, code), encoding="utf-8")
+    f.chmod(0o755)
+    return log
+
+
+def template_copy_dir(tmp, name):
+    d = tmp / name
+    shutil.copytree(ROOT, d, ignore=shutil.ignore_patterns(".git", ".work", ".agents", "find-skills", "__pycache__"))
+    return d
+
+
+def put_skill(base):
+    d = base / "find-skills"
+    d.mkdir(parents=True)
+    (d / "SKILL.md").write_text("---\nname: find-skills\ndescription: 試し\n---\n", encoding="utf-8")
+    return d
+
+
+def t_external(tmp):
+    """外から入れるスキル find-skills（SPEC の A5、合格条件 9）。"""
+    print("external：skills-lock.json")
+    lock = ROOT / "skills-lock.json"
+    try:
+        data = json.loads(lock.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    e = data.get("skills", {}).get("find-skills", {})
+    ok(data.get("version") == 2 and all(e.get(k) for k in ("source", "sourceType", "skillPath", "commit", "computedHash")), f"版 2 で、find-skills の記録に空の項目がない {sorted(e)}")
+    ok(bool(re.fullmatch(r"[0-9a-f]{40}", e.get("commit", ""))) and bool(re.fullmatch(r"[0-9a-f]{64}", e.get("computedHash", ""))), "commit は 40 桁、computedHash は 64 桁の 16 進")
+
+    home = tmp / "home"
+    home.mkdir()
+    env = {**os.environ, "HOME": str(home)}
+    mark = "find-skills が入っていません"
+
+    def sh(d, *args, extra=None, inp=""):
+        return subprocess.run([sys.executable, *map(str, args)], cwd=d, env={**env, **(extra or {})}, input=inp, capture_output=True, text=True)
+
+    print("external：doctor の注意（NG にしない）")
+    c = template_copy_dir(tmp, "c")
+    r1 = sh(c, "_tools/doctor.py")
+    lines = [l for l in r1.stdout.splitlines() if mark in l]
+    ok(len(lines) == 1 and lines[0].lstrip().startswith("--") and " ".join(FS_ARGS) in lines[0], f"入っていないと「注意」と入れるコマンドを出す {lines[:1]}")
+    put_skill(c / ".agents" / "skills")
+    r2 = sh(c, "_tools/doctor.py")
+    ng = lambda r: [l for l in r.stdout.splitlines() if l.strip().startswith("NG")]
+    ok(mark not in r2.stdout and ng(r1) == ng(r2), "入っていれば出さない。NG の数は変わらない")
+    (c / "skills-lock.json").write_text("{壊れた", encoding="utf-8")
+    ok(any("skills-lock.json" in l for l in ng(sh(c, "_tools/doctor.py"))), "負例：壊れた skills-lock.json は NG")
+
+    print("external：起動時の点検")
+    h = template_copy_dir(tmp, "h")
+    hook_file = h / ".claude" / "hooks" / "session_start.py"
+    run_hook = lambda: sh(h, hook_file, extra={"CLAUDE_PROJECT_DIR": str(h)}, inp=json.dumps({"cwd": str(h)})).stdout
+    out = run_hook()
+    ok(out.count(mark) == 1 and " ".join(FS_ARGS) in out, f"入っていないと 1 行で知らせる {out.strip()[-80:]!r}")
+    cfg = h / ".claude" / "hooks" / "config.json"
+    conf = json.loads(cfg.read_text(encoding="utf-8"))
+    ok(conf.get("find_skills_notice") == "on", "config.json の既定は find_skills_notice が on")
+    cfg.write_text(json.dumps({**conf, "find_skills_notice": "off"}, ensure_ascii=False), encoding="utf-8")
+    ok(mark not in run_hook(), "find_skills_notice が off なら出ない")
+    cfg.write_text(json.dumps(conf, ensure_ascii=False), encoding="utf-8")
+    d = put_skill(home / ".claude" / "skills")
+    ok(mark not in run_hook(), "利用者のフォルダ（~/.claude/skills）に入っていれば出ない")
+    shutil.rmtree(d)
+    (h / "skills-lock.json").write_text('{"version": 2, "skills": {}}\n', encoding="utf-8")
+    ok(mark not in run_hook(), "skills-lock.json から外したプロジェクトでは出ない")
+
+    print("external：setup.py")
+    s = template_copy_dir(tmp, "s")
+    log = fake_npx(tmp / "bin")
+    path = {"PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}
+    r = sh(s, "_tools/setup.py", "--answers", "_examples/answers/browser-game.json", extra=path)
+    ok(r.returncode == 0 and not log.exists() and " ".join(FS_ARGS) in r.stdout, f"--answers では npx を呼ばず、入れるコマンドを表示する {r.stderr.strip()[-80:]!r}")
+
+    def offer(root, answer, code=0, bin_name="b"):
+        lg = fake_npx(tmp / bin_name, code)
+        src = ("import sys; sys.path.insert(0, '_tools'); import skills_ext\n"
+               "def ask(q):\n    print(q)\n    a = sys.argv[1]\n    if a == 'EOF': raise EOFError\n    return a\n"
+               "skills_ext.offer_install(__import__('pathlib').Path('.'), ask=ask)\n")
+        r = sh(root, "-c", src, answer, extra={"PATH": f"{tmp / bin_name}{os.pathsep}/usr/bin{os.pathsep}/bin", "DISABLE_TELEMETRY": ""})
+        return r, (lg.read_text(encoding="utf-8").splitlines() if lg.exists() else None)
+
+    o = template_copy_dir(tmp, "o")
+    r, called = offer(o, "", bin_name="b1")
+    ok(r.returncode == 0 and "[Y/n]" in r.stdout and called is not None and Path(called[0]).resolve() == o.resolve() and called[1] == "1" and called[2:] == FS_ARGS,
+       f"Enter（はい）で、プロジェクトのフォルダから固定した版を、利用状況の送信を止めて実行する {called} {r.stderr.strip()[-80:]!r}")
+    r, called = offer(o, "n", bin_name="b2")
+    ok(r.returncode == 0 and called is None and " ".join(FS_ARGS) in r.stdout, "n なら実行せず、後で入れるコマンドを示す")
+    r, called = offer(o, "EOF", bin_name="b3")
+    ok(r.returncode == 0 and called is None, "入力がない（EOF）なら実行しない")
+    r, called = offer(o, "y", code=1, bin_name="b4")
+    ok(r.returncode == 0 and called is not None and "失敗" in r.stdout and " ".join(FS_ARGS) in r.stdout, "npx が失敗しても止めず、コマンドを示す")
+    put_skill(o / ".claude" / "skills")
+    r, called = offer(o, "y", bin_name="b5")
+    ok(r.returncode == 0 and called is None and "[Y/n]" not in r.stdout, "入っていれば聞かない")
+    i = template_copy_dir(tmp, "i")
+    log2 = fake_npx(tmp / "b6")
+    src = ("import sys, json, builtins; sys.path.insert(0, '_tools'); import setup\n"
+           "a = json.load(open('_examples/answers/browser-game.json', encoding='utf-8'))\n"
+           "setup.ask = lambda q: a.get(q['key'], '')\n"
+           "builtins.input = lambda q='': (print(q), '')[1]\n"
+           "sys.argv = ['setup.py']; setup.main()\n")
+    r = sh(i, "-c", src, extra={"PATH": f"{tmp / 'b6'}{os.pathsep}/usr/bin{os.pathsep}/bin", "GITIGNORE_OFFLINE": "1"})
+    ok(r.returncode == 0 and log2.exists() and "find-skills" in r.stdout, f"端末で答えるセットアップは、最後に聞いて実行する {r.stderr.strip()[-100:]!r}")
+
+    print("external：権限・決まり・配布")
+    ask_rules = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]["ask"]
+    ok({"Bash(npx skills:*)", "Bash(npx --yes skills*)", "Bash(npx -y skills*)", "Bash(DISABLE_TELEMETRY=1 npx*)"} <= set(ask_rules), "settings.json の ask に npx skills の形がある")
+    rules = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    ok("find-skills" in rules and "skills-lock.json" in rules and "`-g`" in rules, "CLAUDE.md に、探し方と、承認と記録の決まり（-g を使わない）がある")
+    ok(" ".join(FS_ARGS) in (ROOT / "README.md").read_text(encoding="utf-8"), "README.md に、同じ版の入れるコマンドがある")
+    ad = tmp / "ad"
+    ad.mkdir()
+    r = run(TOOLS / "adopt.py", "--target", ad, "--apply")
+    ok(r.returncode == 0 and (ad / "skills-lock.json").is_file() and (ad / ".claude" / "skills" / "cpt-grill-me" / "LICENSE").is_file(), "adopt --apply で skills-lock.json とスキルの LICENSE を配る")
+    mine = '{"version": 2, "skills": {"x": {}}}\n'
+    (ad / "skills-lock.json").write_text(mine, encoding="utf-8")
+    r = run(TOOLS / "adopt.py", "--target", ad, "--update", "--apply")
+    ok(r.returncode == 0 and (ad / "skills-lock.json").read_text(encoding="utf-8") == mine, "--update は利用者の skills-lock.json を変えない")
+
+    print("external：入れた本体は git で管理せず、配らない")
+    z = template_copy_dir(tmp, "z")
+    put_skill(z / ".agents" / "skills")
+    os.symlink("../../.agents/skills/find-skills", z / ".claude" / "skills" / "find-skills")
+    git(z, "init", "-q")
+    git(z, "add", "-A")
+    tracked = git(z, "ls-files").stdout.splitlines()
+    body = [f for f in tracked if f.startswith(".agents/") or f.startswith(".claude/skills/find-skills")]
+    ok("skills-lock.json" in tracked and not body, f"skills-lock.json は追跡し、入れた本体とリンクは追跡しない {body}")
+    to = tmp / "to"
+    to.mkdir()
+    r = run(z / "_tools" / "adopt.py", "--target", to, "--apply")
+    ok(r.returncode == 0 and (to / ".claude" / "skills" / "cpt-go").is_dir() and not os.path.lexists(to / ".claude" / "skills" / "find-skills"), "adopt は、テンプレートに入っている外のスキルを配らない")
+    gi = (to / ".gitignore").read_text(encoding="utf-8").splitlines()
+    ok(".agents/skills/" in gi and ".claude/skills/find-skills" in gi, "adopt が置く .gitignore にも、同じ 2 行がある")
+
+    print("external：cpt-grill-me")
+    g = ROOT / ".claude" / "skills" / "cpt-grill-me"
+    body = (g / "SKILL.md").read_text(encoding="utf-8") if (g / "SKILL.md").is_file() else ""
+    lic = (g / "LICENSE").read_text(encoding="utf-8") if (g / "LICENSE").is_file() else ""
+    ok("mattpocock/skills" in body and "5863806" in body and "MIT" in body, "出所（リポジトリとコミット）と MIT の表示がある")
+    ok("Copyright (c) 2026 Matt Pocock" in lic and "Permission is hereby granted" in lic, "LICENSE に著作権表示と許諾の文がある")
+    ok("AskUserQuestion" in body and "4 " in body and "推奨" in body, "質問の出し方（選択式、1 回 4 問まで、推奨）が書かれている")
+    for n in ("cpt-setup-project", "cpt-next-cycle"):
+        ok("/cpt-grill-me" in (ROOT / ".claude" / "skills" / n / "SKILL.md").read_text(encoding="utf-8"), f"{n} から /cpt-grill-me を案内する")
+
+
 def t_rule(tmp):
     """RULE.md（SPEC の A8、合格条件 6）。"""
     print("rule：RULE.md と読み込み")
@@ -1992,7 +2159,7 @@ def t_rule(tmp):
 
 
 def main():
-    names = sys.argv[1:] or ["setup", "plans", "checks", "cycle", "migrate", "gitzones", "names", "skills", "guide", "rule", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
+    names = sys.argv[1:] or ["setup", "plans", "checks", "cycle", "migrate", "gitzones", "names", "skills", "guide", "rule", "external", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:
