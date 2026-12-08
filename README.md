@@ -71,6 +71,7 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | 次の版 | 今の計画を締め、次の版の計画（`PLAN.md`）を作る | `/cpt-next-cycle` |
 | 随時 | 一文の依頼を、最初に 1 回だけ聞いて、止まらず実行し、自己評価して直す | `/cpt-go` |
 | 随時 | 履歴からルールを見直す | `/cpt-retro` |
+| 随時 | 何ができるか、どれを使うかを聞く → [使い方の案内](_examples/USAGE-GUIDE.md) | `/cpt-help` |
 
 ## ファイルの地図
 
@@ -80,6 +81,7 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 |---|---|
 | `CLAUDE.md` | Claude の既定ルール（進め方、承認、始め方ごとの注意、検査、モデルの使い分け） |
 | `HISTORY.md` | 会話の記録・参照・改善のルール（CLAUDE.md から読み込まれる） |
+| `RULE.md` | このプロジェクトの決まり（利用者が書く。CLAUDE.md から読み込まれる。更新やセットアップでは上書きしない） |
 | `_templates/` | セットアップで作られるファイルと、途中で作る文書のひな形 → [説明](_templates/README.md) |
 | `00_references/` | 秘匿の資料・個人情報を含む資料を置く（git で管理しない。README だけ追跡する） |
 | `01_docs/` | 資料、素材、過去の実例、複製元を置く（git で管理する。秘匿の資料は `00_references/` に置く） |
@@ -90,7 +92,7 @@ python3 claude-project-template-ja/_tools/adopt.py --target my-app --apply --lin
 | `06_handoff/` | 引き継ぎメモ（セッションの区切りごと） |
 | `_tools/` | 検査・記録・セットアップのスクリプト（Python の標準ライブラリだけで動く）→ [一覧](_tools/README.md) |
 | `_examples/` | ヒアリングの質問、答えとプロンプトの見本、検査の見本 → [説明](_examples/README.md) |
-| `.claude/skills/` | スキル：`cpt-setup-project`、`cpt-milestone`、`cpt-go`、`cpt-verify`、`cpt-handoff`、`cpt-next-cycle`、`cpt-retro` |
+| `.claude/skills/` | スキル：`cpt-setup-project`、`cpt-milestone`、`cpt-go`、`cpt-verify`、`cpt-handoff`、`cpt-next-cycle`、`cpt-retro`、`cpt-help` |
 | `.claude/agents/` | サブエージェント：`reviewer`（Opus、審査）、`implementer`（Sonnet、実装） |
 | `.claude/settings.json` | 権限とフックの初期設定 |
 | `.claude/hooks/` | フック：起動時の点検（仕様と状態・次の一手・最新の引き継ぎメモ・待ち・未コミットの 5 行）、質問の原文の控え、記録の漏れの知らせ（1 回だけ）。止めるときは `config.json` を直す（`record_check`：remind／notify／off、`session_status`：on／off）。git の履歴があるリポジトリで使う |

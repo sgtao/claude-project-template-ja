@@ -18,8 +18,8 @@ from adopt import missing_hooks  # noqa: E402
 
 ROOT = Path(sys.argv[sys.argv.index("--root") + 1]).resolve() if "--root" in sys.argv[:-1] else Path(__file__).resolve().parent.parent
 # テンプレートに最初から入っているファイル
-REQUIRED = ["README.md", "CLAUDE.md", "HISTORY.md", ".gitignore", ".claude/settings.json",
-            "02_conversations/README.md", "05_evals/README.md", "06_handoff/README.md", "_examples/hearing/questions.json",
+REQUIRED = ["README.md", "CLAUDE.md", "HISTORY.md", "RULE.md", ".gitignore", ".claude/settings.json",
+            "02_conversations/README.md", "05_evals/README.md", "06_handoff/README.md", "_examples/hearing/questions.json", "_examples/USAGE-GUIDE.md",
             "_tools/conv.py", "_tools/setup.py", "_tools/check_spec.py", "_tools/check_cases.py",
             "_tools/check_skill.py", "_tools/selftest.py", "_tools/cycle.py", "_tools/handoff.py", "_tools/gitignore.py",
             "_tools/common_git.py", "_tools/status.py", "_tools/harvest.py", "_tools/check_publish.py", "_tools/adopt.py",

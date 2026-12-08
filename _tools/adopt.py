@@ -3,7 +3,7 @@
 
 始め方の「後付け」（adopt）で使う。既存のファイルは上書きしない。既定は試し（予定だけ出す）で、--apply で実行する。
 
-  置くもの      : _tools/、_templates/、_examples/hearing/、HISTORY.md、.claude/skills/*、.claude/agents/*、.claude/hooks/*、
+  置くもの      : _tools/、_templates/、_examples/hearing/、_examples/USAGE-GUIDE.md（--update で新しくする）、HISTORY.md、RULE.md（あれば変えない）、.claude/skills/*、.claude/agents/*、.claude/hooks/*、
                   .claude/publish-allow.txt、00_references/・01_docs/・02_conversations/・03_outputs/・04_plans/・05_evals/・06_handoff/ の README.md
   既存があれば  : そのファイル・フォルダは置かない（「既存のまま」と表示する）
   CLAUDE.md     : なければ置く。あれば CLAUDE.template.md として置き、--link のときだけ、既存の CLAUDE.md の末尾に
@@ -38,8 +38,10 @@ import harvest
 
 ROOT = Path(__file__).resolve().parent.parent
 TREES = ["_tools", "_templates", "_examples/hearing"]
-FILES = ["HISTORY.md", "02_conversations/README.md", "05_evals/README.md", "04_plans/README.md", "00_references/README.md", "01_docs/README.md", "03_outputs/README.md",
+FILES = ["HISTORY.md", "RULE.md", "02_conversations/README.md", "05_evals/README.md", "04_plans/README.md", "00_references/README.md", "01_docs/README.md", "03_outputs/README.md",
          "06_handoff/README.md", ".claude/publish-allow.txt"]
+# テンプレートが持つ単独のファイル（なければ置き、--update では新しくする。上書き前の写しは残る）
+OWNED_FILES = ["_examples/USAGE-GUIDE.md"]
 MARK = "# --- claude-project-template-ja ---"
 # 改名前のスキル名（cpt- を付ける前）。--update で見つけたら対応表を出す。旧いフォルダは消さず、別名も作らない  # cpt-legacy
 OLD_SKILLS = ("setup-project", "milestone", "go", "verify", "handoff", "next-cycle", "retro")  # cpt-legacy
@@ -124,9 +126,15 @@ def plan(target, link, update=False):
                 acts.append(("更新する", src, d, how))
             continue
         acts.append(("既存のまま" if dst.exists() else "置く", ROOT / t, dst, "フォルダ"))
-    for f in FILES:
+    for f in OWNED_FILES:
         dst = target / f
         if dst.exists() and update and not filecmp.cmp(ROOT / f, dst, shallow=False):
+            acts.append(("更新する", ROOT / f, dst, "上書き"))
+        else:
+            acts.append(("既存のまま" if dst.exists() else "置く", ROOT / f, dst, ""))
+    for f in FILES:
+        dst = target / f
+        if f != "RULE.md" and dst.exists() and update and not filecmp.cmp(ROOT / f, dst, shallow=False):  # RULE.md は利用者が書くので、違って当然
             notes.append(f"{f} は新しい版と中身が違う（上書きしない。diff {ROOT / f} {dst} で見比べて、手で取り込む）")
         acts.append(("既存のまま" if dst.exists() else "置く", ROOT / f, dst, ""))
     for kind in ("skills", "agents", "hooks"):

@@ -1811,7 +1811,7 @@ def t_names(tmp):
 
 # 旧いスキル名（SPEC の A3）。検査の式に文字がそのまま出ないよう、分けて書く
 OLD_SKILLS = ["setup-" + "project", "mile" + "stone", "g" + "o", "ver" + "ify", "hand" + "off", "next-" + "cycle", "ret" + "ro"]
-SKILL_NAMES = ["cpt-" + n for n in OLD_SKILLS]
+SKILL_NAMES = ["cpt-" + n for n in OLD_SKILLS] + ["cpt-help"]
 OLD_ALT = "(?:" + "|".join(OLD_SKILLS) + ")"
 SKILL_SEARCHES = [r"(^|[^A-Za-z0-9_./-])/" + OLD_ALT + r"([^a-z0-9-]|$)", r"skills/" + OLD_ALT + r"/",
                   "`" + OLD_ALT + "`", r"^name: " + OLD_ALT + r"$"]
@@ -1858,8 +1858,107 @@ def t_skills(tmp):
     ok(old_skill_lines(bad) == ["a.md:1", "b.md:1", "c.md:1", "d.md:1"], f"負例：数え方 {old_skill_lines(bad)}")
 
 
+def guide_skills(text):
+    """USAGE-GUIDE.md の表の行にある呼び出し名（/cpt-xxx）の集合。"""
+    return {m for line in text.splitlines() if line.startswith("|") for m in re.findall(r"`/(cpt-[a-z0-9-]+)`", line)}
+
+
+def guide_gaps(skill_dirs, text):
+    """(案内に載っていないスキル, 案内にあってフォルダがないスキル)。"""
+    have = guide_skills(text)
+    return sorted(set(skill_dirs) - have), sorted(have - set(skill_dirs))
+
+
+def t_guide(tmp):
+    """使い方の案内と /cpt-help（SPEC の A4、合格条件 7）。"""
+    print("guide：USAGE-GUIDE.md とスキルの突き合わせ")
+    gp = ROOT / "_examples" / "USAGE-GUIDE.md"
+    text = gp.read_text(encoding="utf-8") if gp.is_file() else ""
+    dirs = [d.name for d in (ROOT / ".claude" / "skills").iterdir() if d.is_dir() and d.name.startswith("cpt-")]
+    missing, extra = guide_gaps(dirs, text)
+    ok(bool(text) and not missing and not extra, f"スキルがすべて表に載り、ないスキルは載っていない（漏れ {missing}／余り {extra}）")
+    cut = "\n".join(l for l in text.splitlines() if "`/cpt-go`" not in l)
+    ok(guide_gaps(dirs, cut)[0] == ["cpt-go"], "負例：表の行を消した案内は、漏れを見つける")
+    tools = set(re.findall(r"([a-z_]+\.py)", text))
+    gone = sorted(t for t in tools if not (TOOLS / t).is_file())
+    ok(len(tools) >= 8 and not gone, f"案内のスクリプト {len(tools)} 個がすべて _tools/ にある {gone}")
+
+    print("guide：adopt は案内を配り、--update で新しくする（/cpt-help が読むため）")
+    ad = tmp / "ad"
+    ad.mkdir()
+    r = run(TOOLS / "adopt.py", "--target", ad, "--apply")
+    g = ad / "_examples" / "USAGE-GUIDE.md"
+    ok(r.returncode == 0 and g.is_file() and g.read_text(encoding="utf-8") == text, "adopt --apply で案内を置く")
+    if g.is_file():
+        g.write_text("# 古い案内\n", encoding="utf-8")
+    r = run(TOOLS / "adopt.py", "--target", ad, "--update", "--apply")
+    bk = list((ad / ".work" / "backup").glob("adopt-backup-*/_examples/USAGE-GUIDE.md"))
+    ok(r.returncode == 0 and g.is_file() and g.read_text(encoding="utf-8") == text and len(bk) == 1, "--update --apply で新しくし、上書き前の写しを残す")
+
+    print("guide：cpt-help は読むだけ")
+    hp = ROOT / ".claude" / "skills" / "cpt-help" / "SKILL.md"
+    h = hp.read_text(encoding="utf-8") if hp.is_file() else ""
+    allow = re.findall(r"^allowed-tools:\s*(.*)$", h, re.M)
+    deny = re.findall(r"^disallowed-tools:\s*(.*)$", h, re.M)
+    ok(allow == ["Read, Grep, Glob"], f"allowed-tools は Read, Grep, Glob だけ {allow}")
+    names = {x.strip() for x in (deny[0] if deny else "").split(",")}
+    ok({"Bash", "Write", "Edit"} <= names, f"disallowed-tools で Bash・Write・Edit を外している（allowed-tools は制限にならないため） {deny}")
+    ok("USAGE-GUIDE.md" in h and "status.py" in h, "案内の読み先と、現状を聞かれたときの回し先（status.py）が書かれている")
+
+
+def t_rule(tmp):
+    """RULE.md（SPEC の A8、合格条件 6）。"""
+    print("rule：RULE.md と読み込み")
+    rule = (ROOT / "RULE.md").read_text(encoding="utf-8")
+    heads = [l[3:] for l in rule.splitlines() if l.startswith("## ")]
+    ok(len(heads) == 5 and all(w in "".join(heads) for w in ("言語", "道具", "秘密", "命名", "その他")), f"RULE.md の 5 節 {heads}")
+    ok("例" in rule, "RULE.md に例がある")
+    claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    ok("\n@RULE.md\n" in claude, "CLAUDE.md が @RULE.md で読み込む")
+    retro = (ROOT / ".claude" / "skills" / "cpt-retro" / "SKILL.md").read_text(encoding="utf-8")
+    ok("`RULE.md` のルールを足す" in retro and "`CLAUDE.md` のルールを足す" not in retro, "cpt-retro の提案先は RULE.md")
+    fix = claude.split("## このファイルの直し方", 1)[-1]
+    hist = (ROOT / "HISTORY.md").read_text(encoding="utf-8")
+    ok("RULE.md" in fix and "`RULE.md` のルールの追加・削除" in hist and "`CLAUDE.md` のルールの追加・削除" not in hist,
+       "CLAUDE.md の直し方と HISTORY.md も、ルールの足し先を RULE.md にしている")
+
+    print("rule：doctor は RULE.md を点検する")
+    d = tmp / "doc"
+    shutil.copytree(ROOT, d, ignore=shutil.ignore_patterns(".git", ".work", "__pycache__"))
+    line = lambda: [l for l in run(d / "_tools" / "doctor.py", "--root", d).stdout.splitlines() if l.rstrip().endswith("RULE.md") or " RULE.md " in l]
+    L = line()
+    ok(bool(L) and L[0].lstrip().startswith("OK"), f"RULE.md があれば OK {L[:1]}")
+    (d / "RULE.md").unlink()
+    L = line()
+    ok(bool(L) and L[0].lstrip().startswith("NG"), f"RULE.md を消したコピーでは NG {L[:1]}")
+
+    print("rule：adopt は、なければ配り、あれば 1 バイトも変えない")
+    empty = tmp / "without"
+    empty.mkdir()
+    r = run(TOOLS / "adopt.py", "--target", empty, "--apply")
+    ok(r.returncode == 0 and (empty / "RULE.md").is_file() and (empty / "RULE.md").read_bytes() == (ROOT / "RULE.md").read_bytes(),
+       "RULE.md のないプロジェクトには配る")
+    mine = "# 自分の決まり\n- 日本語で書く\n".encode("utf-8")
+    kept = tmp / "with"
+    kept.mkdir()
+    (kept / "RULE.md").write_bytes(mine)
+    r1 = run(TOOLS / "adopt.py", "--target", kept, "--apply")
+    r2 = run(TOOLS / "adopt.py", "--target", kept, "--update", "--apply")
+    ok(r1.returncode == 0 and r2.returncode == 0 and (kept / "RULE.md").read_bytes() == mine, "--apply も --update --apply も、既存の RULE.md を変えない")
+    ok(not any("RULE.md は新しい版と中身が違う" in l for l in r2.stdout.splitlines()), "RULE.md の違いは注意に出さない（利用者が書くファイル）")
+
+    print("rule：setup は RULE.md を上書きしない")
+    s = tmp / "set"
+    s.mkdir()
+    (s / "RULE.md").write_bytes(mine)
+    af = tmp / "rule.json"
+    af.write_text(json.dumps(base_answers("build", "new"), ensure_ascii=False), encoding="utf-8")
+    r = run(TOOLS / "setup.py", "--answers", af, "--out", s, "--force")
+    ok(r.returncode == 0 and (s / "RULE.md").read_bytes() == mine, "setup.py --force でも RULE.md は変わらない")
+
+
 def main():
-    names = sys.argv[1:] or ["setup", "plans", "checks", "cycle", "migrate", "gitzones", "names", "skills", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
+    names = sys.argv[1:] or ["setup", "plans", "checks", "cycle", "migrate", "gitzones", "names", "skills", "guide", "rule", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:

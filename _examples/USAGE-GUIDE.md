@@ -1,0 +1,60 @@
+# 使い方の案内
+
+「やりたいこと」から、使うスキル・コマンドを引くための表。分からないことは `/cpt-help` に聞く（この案内を読んで答える）。
+
+- スキル（`/cpt-…`）は、Claude Code の入力欄に打つ
+- コマンド（`python3 _tools/…`）は、端末でプロジェクトのフォルダから実行する。多くは「試し」が既定で、`--apply` を付けたときだけ変える
+
+## スキル
+
+| やりたいこと | 使うスキル | できあがるもの |
+|---|---|---|
+| 何ができるか知りたい、使い方を聞きたい | `/cpt-help` | 答え（ファイルは作らない、何も実行しない） |
+| プロジェクトを始める（新規・後付け・移行・複製して改造） | `/cpt-setup-project` | `04_plans/<日付>_<テーマ>_v0-1-0/` の仕様のファイル・`PROGRESS.md`・`KICKOFF.md`、直下の `DECISIONS.md` |
+| 仕様に沿って 1 つ進める、中断した作業を再開する | `/cpt-milestone` | マイルストーン 1 つ分の成果物と検査の結果、更新した `PROGRESS.md`、コミット |
+| 一文の依頼を、最初の質問 1 回で最後まで実行する | `/cpt-go` | 成果物と、確かめたこと・未検証の一覧 |
+| 完成と言ってよいか確かめる | `/cpt-verify` | 機械検査・実物の通し・独立した審査・仕込み検査の報告（合格／不合格／未検証） |
+| セッションを区切る、別のセッションに渡す | `/cpt-handoff` | `06_handoff/` の引き継ぎメモと、次のセッションの最初のメッセージ |
+| 版を締めて、次の改修を計画する | `/cpt-next-cycle` | 前の計画は「締め」、次の版のフォルダと `PLAN.md`（承認すると仕様のファイルになる） |
+| 繰り返す指摘や失敗を、決まりや検査にする | `/cpt-retro` | `RULE.md`・合格条件・検査の修正案（承認したものだけ反映） |
+
+## 主なコマンド
+
+| やりたいこと | コマンド | できあがるもの |
+|---|---|---|
+| 今どこまで進んだかを見る | `python3 _tools/status.py` | 5 行の要約（仕様と状態、次の一手、引き継ぎメモ、待ち、未コミット） |
+| 仕組みに欠けがないか点検する | `python3 _tools/doctor.py` | OK／NG の一覧 |
+| 端末で質問に答えてセットアップする | `python3 _tools/setup.py` | `/cpt-setup-project` と同じファイル |
+| 合格条件の書き方を点検する | `python3 _tools/check_spec.py` | 未記入・数えられない言葉の一覧 |
+| 知的作業の成果物と台帳を突き合わせる | `python3 _tools/check_ledger.py --doc 03_outputs/<成果物> --units 01_docs/units.txt` | 引用の不一致・参照切れ・扱い漏れの一覧 |
+| 評価ケース表を点検する（専門作業） | `python3 _tools/check_cases.py` | 未実行・不合格・証拠の欠けの一覧 |
+| 作ったスキルの形を点検する | `python3 _tools/check_skill.py <フォルダ>` | 不合格と警告の一覧 |
+| 審査が誤りを見つけられるか試す | `python3 _tools/seed_errors.py seed …` と `score …` | 誤りを仕込んだ写し（`.work/`）と、検出の数 |
+| 過去の会話を探す | `python3 _tools/conv.py find <語>` | 該当する Q&A の番号と題名 |
+| 最新の引き継ぎメモを探す | `python3 _tools/handoff.py latest` | メモのパス |
+| 計画の一覧を見る、承認する | `python3 _tools/plans.py list`／`approve` | 計画の一覧／`PLAN.md` が仕様のファイルになる |
+| 版を締める、次の版を始める | `python3 _tools/cycle.py close`／`start` | `/cpt-next-cycle` と同じ |
+| 既存のプロジェクトに仕組みを入れる・新しくする | `python3 _tools/adopt.py --target <フォルダ> [--update]` | 予定の一覧（`--apply` で実行） |
+| 旧い構成を `04_plans/` に移す | `python3 _tools/plans.py migrate --slug <テーマ>` | 移す予定の一覧（`--apply` で実行） |
+| 成果物のフォルダに `.gitignore` を作る | `python3 _tools/gitignore.py --dir 03_outputs/<名前> --langs <言語>` | `.gitignore` |
+| 公開の前に個人情報や秘密を点検する | `python3 _tools/check_publish.py --repo <フォルダ>` | 不合格と注意の一覧 |
+| プロジェクトで直したことをテンプレートに戻す | `python3 _tools/harvest.py --from <プロジェクト>`（テンプレートの側で） | 違いの分類と差分 |
+
+詳しい一覧は [`_tools/README.md`](../_tools/README.md)。
+
+## よくある流れ
+
+```
+/cpt-setup-project → 仕様を確認 → /cpt-milestone（くり返し） → /cpt-verify → 承認して出力
+区切りごとに /cpt-handoff。次の版は /cpt-next-cycle。同じ指摘が 2 回出たら /cpt-retro
+```
+
+## どこに何を置くか
+
+| 置くもの | 場所 |
+|---|---|
+| 資料・実例 | `01_docs/`（git で管理する） |
+| 秘匿の資料・個人情報を含む資料 | `00_references/`（git で管理しない） |
+| 成果物 | `03_outputs/` |
+| このプロジェクトの決まり | `RULE.md` |
+| 作業用のファイル | `.work/`（git で管理しない） |

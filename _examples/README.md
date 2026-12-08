@@ -4,6 +4,7 @@
 
 | 場所 | 中身 |
 |---|---|
+| `USAGE-GUIDE.md` | 使い方の案内（やりたいこと → スキル・コマンド → できあがるもの）。`/cpt-help` が読む |
 | `hearing/questions.json` | ヒアリングの質問の正本。`_tools/setup.py` と `/cpt-setup-project` が使う |
 | `answers/` | 答えの見本（JSON）。セットアップを実行すると、実際の答えが `current.json` に残る |
 | `prompts/` | 一文の依頼を、このテンプレートの形に直した例（下の表） |
