@@ -21,7 +21,7 @@ description: テンプレートから始めたリポジトリの初期セット�
    次の手がかりで決める：既存のコードや作業途中のフォルダの話がある → 後付け（adopt）、
    「〜から〜へ」「置き換え」「版を上げる」→ 移行（migrate）、「〜を写して」「フォークして」「元のスキルを改造」→ 複製（fork）。
    後付け（adopt）で、まだ既存のフォルダにテンプレートが入っていないときは、先に
-   `python3 _tools/adopt.py --target <既存のフォルダ>` を案内する（[docs/usecases.md](../../../docs/usecases.md)）。
+   `python3 _tools/adopt.py --target <既存のフォルダ>` を案内する（[セットアップの案内](../../../_examples/SETUP-GUIDE.md) の「後付けで始める」）。
 3. 残りを聞く。
    - プロジェクト名の次に、計画のテーマ（`PLAN_SLUG`）を英小文字・数字・ハイフンの 1 語で聞く。分からなければ既定の `project` でよい
    - `choices` のある質問は AskUserQuestion で聞く（1 回に 4 問まで。`when` の条件に合うものだけ）

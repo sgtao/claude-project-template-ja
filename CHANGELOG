@@ -8,9 +8,13 @@
 - find-skills（`vercel-labs/skills`、MIT）：本体は同梱せず、`skills-lock.json` に版を固定して記録します。端末のセットアップの最後と `/cpt-setup-project` で、入れるかを聞きます（Node.js 22.20 以上）。入っていないと `doctor.py` と起動時の点検が知らせます（起動時の知らせは `.claude/hooks/config.json` の `find_skills_notice` で止められます）
   - find-skills の本文は、スキルを `-g -y`（利用者全体に、確認なしで）入れるよう勧めます。このテンプレートは、承認を得てプロジェクトに入れる決まりにし、`npx skills` の実行は確認が出る設定にしました
 
+### 変えたこと
+- 直下の `README.md` を短くしました（自身のプロジェクト向けに書き換えて使えます）。利用の案内は `_examples/` の `SETUP-GUIDE.md`（始め方）・`USAGE-GUIDE.md`（使い方）・`CONTINUE-GUIDE.md`（改版・成果物の追加・移行・更新）にまとめ、`docs/` はなくしました
+- `/cpt-help` は、直下の `README.md` ではなく、この 3 つの案内を読みます。後付けや更新（`adopt.py`）で 3 つとも配ります
+
 ### 直したこと
 - リリースを展開したフォルダや浅い clone で、`selftest.py` が NG 1 件になる不具合
-- `README.md` のフックの説明
+- 後付けしたプロジェクトで、`/cpt-setup-project` の中のリンクが切れていた不具合
 
 ### 0.1.0 から更新する人へ
 始める前に、プロジェクトをコミットしてください。0.0.3 以前の人は、先に下の「0.0.3 から更新する人へ」を行います。
@@ -27,9 +31,10 @@
 
    | ファイル | 足されたもの |
    |---|---|
-   | `.claude/skills/cpt-help/SKILL.md` | 「今どうなってる？」の回し先 |
-   | `.claude/skills/cpt-setup-project/SKILL.md` | `/cpt-grill-me` の案内と、find-skills を入れるかの問い |
-   | `.claude/skills/cpt-next-cycle/SKILL.md` | `/cpt-grill-me` の案内 |
+   | `.claude/skills/cpt-help/SKILL.md` | 「今どうなってる？」の回し先と、読む案内（3 つ） |
+   | `.claude/skills/cpt-setup-project/SKILL.md` | `/cpt-grill-me` の案内、find-skills を入れるかの問い、案内へのリンク |
+   | `.claude/skills/cpt-next-cycle/SKILL.md` | `/cpt-grill-me` の案内と、案内への参照 |
+   | `.claude/skills/cpt-go/SKILL.md` | 検証の段の数の直し（4 段） |
    | `.claude/hooks/session_start.py` | find-skills の知らせ |
    | `.claude/hooks/config.json` | `find_skills_notice` |
    | `.claude/settings.json` | `ask` の `npx skills` の 4 行（`.claude/settings.template.json` から写し、写したら template は消す） |
@@ -43,6 +48,7 @@
    ```
    - 自分の `skills-lock.json` があるプロジェクトでは、`--update` はそのファイルを変えません。先に、テンプレートの `skills-lock.json` の `find-skills` の項目を書き写します
 4. `python3 _tools/doctor.py` で確かめます
+5. テンプレートを丸ごと写して始めたプロジェクトには `docs/` が残ります。中身は `_examples/` の案内に移ったので、直していなければ消して構いません。目次の `_examples/README.md` は更新されないので、テンプレートのもので置き換えて構いません。`02_conversations/`・`03_outputs/`・`05_evals/`・`06_handoff/` の `README.md` が「新しい版と中身が違う」と出るのは、3 区分の表の参照先を変えたためです
 
 -----
 ## [0.1.0] - 2026-12-08

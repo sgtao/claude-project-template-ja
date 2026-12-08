@@ -1764,7 +1764,7 @@ def t_gitzones(tmp):
     for f in ("HISTORY.md", "CLAUDE.md", "01_docs/README.md", "00_references/README.md"):
         t = (ROOT / f).read_text(encoding="utf-8")
         ok(any("00_references" in l and "秘匿" in l for l in t.splitlines()), f"{f} に、秘匿の資料は 00_references/ に置くと書かれている")
-    for f in ("README.md", "00_references/README.md", "01_docs/README.md"):
+    for f in ("_examples/USAGE-GUIDE.md", "00_references/README.md", "01_docs/README.md"):  # 直下の README は利用者が書き換える
         t = (ROOT / f).read_text(encoding="utf-8")
         ok(all(w in t for w in ("管理する", "管理しない", ".work/", "00_references/")), f"{f} に 3 区分の表がある")
     for f in ZONE_MANAGED:
@@ -2074,7 +2074,8 @@ def t_external(tmp):
     ok({"Bash(npx skills:*)", "Bash(npx --yes skills*)", "Bash(npx -y skills*)", "Bash(DISABLE_TELEMETRY=1 npx*)"} <= set(ask_rules), "settings.json の ask に npx skills の形がある")
     rules = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     ok("find-skills" in rules and "skills-lock.json" in rules and "`-g`" in rules, "CLAUDE.md に、探し方と、承認と記録の決まり（-g を使わない）がある")
-    ok(" ".join(FS_ARGS) in (ROOT / "README.md").read_text(encoding="utf-8"), "README.md に、同じ版の入れるコマンドがある")
+    sg = ROOT / "_examples" / "SETUP-GUIDE.md"
+    ok(sg.is_file() and " ".join(FS_ARGS) in sg.read_text(encoding="utf-8"), "セットアップの案内に、同じ版の入れるコマンドがある")
     ad = tmp / "ad"
     ad.mkdir()
     r = run(TOOLS / "adopt.py", "--target", ad, "--apply")
@@ -2377,6 +2378,80 @@ def t_summary(tmp):
     ok("渡す前に、利用者が読む" in s, "外に渡す前に利用者が読むと決めている")
 
 
+GUIDES = ["SETUP-GUIDE.md", "USAGE-GUIDE.md", "CONTINUE-GUIDE.md"]
+
+
+def broken_links(root, files):
+    """files の中の相対リンクで、行き先がないもの。"""
+    out = []
+    for f in files:
+        for target in re.findall(r"\]\(([^)\s]+)\)", f.read_text(encoding="utf-8")):
+            path = target.split("#")[0]
+            if path and "://" not in target and not (f.parent / path).exists():
+                out.append(f"{f.relative_to(root).as_posix()} → {target}")
+    return out
+
+
+def doc_files(root):
+    """利用者が読む文書とスキル（リンクを確かめる対象）。"""
+    pats = ["README.md", "_examples/*.md", "_examples/prompts/*.md", "_tools/README.md", "_templates/README.md", ".claude/skills/*/SKILL.md"]
+    return [f for pat in pats for f in sorted(root.glob(pat))]
+
+
+def t_docs(tmp):
+    """利用案内の文書（M14、SPEC の D44）。"""
+    print("docs：README と案内の形")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    n = len(readme.splitlines())
+    ok(n <= 45 and all(f"](_examples/{g})" in readme for g in GUIDES) and "](CHANGELOG)" in readme, f"README.md は短く（{n} 行）、3 つの案内と CHANGELOG にリンクする")
+    ok("自身のプロジェクト向けの README に書き換えてかまいません" in readme and "テンプレートの説明を受けたい時は、`/cpt-help` と入力して質問してください" in readme,
+       "書き換えてよいことと、/cpt-help で聞けることを書いている")
+    ex = ROOT / "_examples"
+    ok(all((ex / g).is_file() for g in GUIDES + ["README.md"]) and not (ROOT / "docs").exists(), "_examples/ に目次と 3 つの案内があり、docs/ はない")
+    old = [f.relative_to(ROOT).as_posix() for f in ROOT.rglob("*") if f.is_file() and f.suffix in (".md", ".py", ".json", "")
+           and not {".git", ".work", "__pycache__"} & set(f.parts) and f.name not in ("CHANGELOG", "selftest.py")
+           and re.search(r"usecases|setup-mcp-and-skills", f.read_text(encoding="utf-8", errors="ignore"))]
+    ok(not old, f"docs/ の文書への参照が残っていない {old}")
+    gone = broken_links(ROOT, doc_files(ROOT))
+    ok(not gone, f"相対リンクがすべて存在する {gone}")
+    bad = tmp / "bad.md"
+    bad.write_text("[x](nai.md) [y](https://example.com) [z](#a)\n", encoding="utf-8")
+    ok(broken_links(tmp, [bad]) == ["bad.md → nai.md"], "負例：切れたリンクを見つける")
+    texts = {g: (ex / g).read_text(encoding="utf-8") if (ex / g).is_file() else "" for g in GUIDES}
+    miss = sorted({t for x in texts.values() for t in re.findall(r"([a-z_]+\.py)", x)} - {f.name for d_ in (TOOLS, ROOT / ".claude" / "hooks") for f in d_.glob("*.py")})
+    ok(all(texts.values()) and not miss, f"案内のスクリプトがすべて _tools/ か .claude/hooks/ にある {miss}")
+    need = {"SETUP-GUIDE.md": ["後付け", "移行", "複製して改造", "知的作業", "専門作業", "adopt.py", "/cpt-setup-project", ".mcp.json"],
+            "CONTINUE-GUIDE.md": ["/cpt-next-cycle", "03_outputs/", "--slug", "adopt.py", "harvest.py", "/cpt-handoff", "--update"],
+            "USAGE-GUIDE.md": ["git で管理", "reviewer", "implementer", "/permissions", "check_publish.py"]}
+    lack = [f"{g}:{w}" for g, ws in need.items() for w in ws if w not in texts[g]]
+    ok(not lack, f"案内に、受け持つ内容がある {lack}")
+
+    stale = [f.relative_to(ROOT).as_posix() for f in sorted(ROOT.glob("0*_*/README.md")) if "[README.md](../README.md)" in f.read_text(encoding="utf-8")]
+    ok(not stale, f"フォルダの README が、区分の表を直下の README だと言っていない {stale}")
+
+    print("docs：読み先と配布")
+    h = (ROOT / ".claude" / "skills" / "cpt-help" / "SKILL.md").read_text(encoding="utf-8")
+    ok(all(f"_examples/{g}" in h for g in GUIDES) and not re.search(r"^\d\. `README\.md`", h, re.M), "/cpt-help は 3 つの案内を読み、直下の README を読み先にしない")
+    to = tmp / "adopted"
+    to.mkdir()
+    r = run(TOOLS / "adopt.py", "--target", to, "--apply")
+    ok(r.returncode == 0 and all((to / "_examples" / g).is_file() for g in GUIDES), "adopt は 3 つの案内を置く")
+    gone = broken_links(to, doc_files(to))
+    ok(not gone, f"後付け先でもリンクが切れない {gone}")
+    for g in GUIDES:
+        if (to / "_examples" / g).is_file():
+            (to / "_examples" / g).write_text("# 古い\n", encoding="utf-8")
+    r = run(TOOLS / "adopt.py", "--target", to, "--update", "--apply")
+    ok(r.returncode == 0 and all((to / "_examples" / g).is_file() and (to / "_examples" / g).read_text(encoding="utf-8") == texts[g] for g in GUIDES),
+       "--update で 3 つの案内を新しくする")
+    d = tmp / "doc2"
+    shutil.copytree(ROOT, d, ignore=shutil.ignore_patterns(".git", ".work", "__pycache__"))
+    for g in ("SETUP-GUIDE.md", "CONTINUE-GUIDE.md"):
+        (d / "_examples" / g).unlink(missing_ok=True)
+    out = run(d / "_tools" / "doctor.py", "--root", d).stdout
+    ok(all(re.search(rf"NG\s.*_examples/{g}", out) for g in ("SETUP-GUIDE.md", "CONTINUE-GUIDE.md")), "案内がないと doctor は NG")
+
+
 def t_rule(tmp):
     """RULE.md（SPEC の A8、合格条件 6）。"""
     print("rule：RULE.md と読み込み")
@@ -2429,7 +2504,7 @@ def t_rule(tmp):
 
 
 def main():
-    names = sys.argv[1:] or ["setup", "plans", "checks", "cycle", "migrate", "gitzones", "names", "skills", "guide", "rule", "external", "summary", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
+    names = sys.argv[1:] or ["setup", "plans", "checks", "cycle", "migrate", "gitzones", "names", "skills", "guide", "docs", "rule", "external", "summary", "adopt", "gitignore", "doctor", "harvest", "handoff", "status", "hooks", "seed", "publish", "hooks_wiring"]
     tests = {n[2:]: f for n, f in globals().items() if n.startswith("t_")}
     unknown = [n for n in names if n not in tests]
     if unknown:

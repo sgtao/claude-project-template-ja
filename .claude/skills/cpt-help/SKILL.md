@@ -11,8 +11,9 @@ disallowed-tools: Bash, Write, Edit, NotebookEdit, Agent
 やりたいことが分かったら、使うスキルやコマンドを示して、そこで止める。
 
 ## 読む順
-1. `_examples/USAGE-GUIDE.md`（やりたいこと → スキル・コマンド → できあがるもの）
-2. `README.md`（始め方、流れ、ファイルの地図）
+1. `_examples/USAGE-GUIDE.md`（やりたいこと → スキル・コマンド → できあがるもの、作業の流れ、ファイルの置き場）
+2. 聞かれた内容に応じて、`_examples/SETUP-GUIDE.md`（始め方、対象、後付け、find-skills と MCP）か
+   `_examples/CONTINUE-GUIDE.md`（再開、改版、成果物を増やす、別のプロジェクトへの移行、更新）
 3. `.claude/skills/*/SKILL.md` の先頭の `description`（Glob で一覧し、必要なものだけ読む）
 4. `skills-lock.json`（あれば。外から入れたスキルの記録）
 

@@ -54,6 +54,26 @@ python3 _tools/check_cases.py _examples/craft-sample/cases.csv
 python3 _tools/check_skill.py _examples/craft-sample/invoice-check
 ```
 
+## テンプレートを育てる
+プロジェクトで `/cpt-retro` や `/cpt-next-cycle` から生まれたルールや検査のうち、ほかのプロジェクトでも使えるものは、このテンプレートに戻す
+（違いを分類するのは `harvest.py`）。ひな形を直すときは、作られた `SPEC.md` などではなく `_templates/` を直す（計画のフォルダや台帳は、テンプレートには入れない）。
+
+質問を足すとき：
+1. `_examples/hearing/questions.json` に質問を足す（`key`、`ask`、必要なら `choices`、`when`、`default`）
+2. `_templates/` のひな形の、答えを入れたい場所に同じ名前の `{{KEY}}` を書く（始め方や対象ごとに分けるなら `<!-- when ... -->`）
+3. 見本の答えで試し書きして確かめる
+
+```bash
+python3 _tools/setup.py --answers _examples/answers/browser-game.json --out .work/try-build
+python3 _tools/setup.py --answers _examples/answers/contract-review.json --out .work/try-knowledge
+```
+
+直したら、テンプレートの自己検査を通す（12 通りのセットアップ、検査の正例と負例、サイクル、後付けを一時フォルダで試す）。
+
+```bash
+python3 _tools/selftest.py
+```
+
 ## 終了コード
 どの検査も、不合格があれば 1、なければ 0 を返す。警告だけなら 0。
 

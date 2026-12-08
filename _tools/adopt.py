@@ -3,7 +3,7 @@
 
 始め方の「後付け」（adopt）で使う。既存のファイルは上書きしない。既定は試し（予定だけ出す）で、--apply で実行する。
 
-  置くもの      : _tools/、_templates/、_examples/hearing/、_examples/USAGE-GUIDE.md（--update で新しくする）、HISTORY.md、RULE.md（あれば変えない）、.claude/skills/*、.claude/agents/*、.claude/hooks/*、
+  置くもの      : _tools/、_templates/、_examples/hearing/、_examples/ の 3 つの案内（--update で新しくする）、HISTORY.md、RULE.md（あれば変えない）、.claude/skills/*、.claude/agents/*、.claude/hooks/*、
                   .claude/publish-allow.txt、skills-lock.json（あれば変えない）、00_references/・01_docs/・02_conversations/・03_outputs/・04_plans/・05_evals/・06_handoff/ の README.md
   既存があれば  : そのファイル・フォルダは置かない（「既存のまま」と表示する）
   CLAUDE.md     : なければ置く。あれば CLAUDE.template.md として置き、--link のときだけ、既存の CLAUDE.md の末尾に
@@ -41,7 +41,7 @@ TREES = ["_tools", "_templates", "_examples/hearing"]
 FILES = ["HISTORY.md", "RULE.md", "02_conversations/README.md", "05_evals/README.md", "04_plans/README.md", "00_references/README.md", "01_docs/README.md", "03_outputs/README.md",
          "06_handoff/README.md", ".claude/publish-allow.txt", "skills-lock.json"]
 # テンプレートが持つ単独のファイル（なければ置き、--update では新しくする。上書き前の写しは残る）
-OWNED_FILES = ["_examples/USAGE-GUIDE.md"]
+OWNED_FILES = ["_examples/SETUP-GUIDE.md", "_examples/USAGE-GUIDE.md", "_examples/CONTINUE-GUIDE.md"]
 MARK = "# --- claude-project-template-ja ---"
 # 改名前のスキル名（cpt- を付ける前）。--update で見つけたら対応表を出す。旧いフォルダは消さず、別名も作らない  # cpt-legacy
 OLD_SKILLS = ("setup-project", "milestone", "go", "verify", "handoff", "next-cycle", "retro")  # cpt-legacy

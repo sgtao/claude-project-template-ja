@@ -23,4 +23,4 @@ M4 地面と着地 → M5 書き出しと最終の検査
 
 ## 補足
 - 見た目は、キーフレームの画像を `reviewer` に「初めて見る人」の役で見せる
-- 画面の確認に Playwright の MCP を使うなら、`docs/setup-mcp-and-skills.md` の手順で有効にする
+- 画面の確認に Playwright の MCP を使うなら、`_examples/SETUP-GUIDE.md` の「MCP」の手順で有効にする
